@@ -5,6 +5,5 @@ __pycache__/
 .pytest_cache/
 .hypothesis/
 minitorch/cuda_kernels/*.so
-results/
 logs/
 *.out

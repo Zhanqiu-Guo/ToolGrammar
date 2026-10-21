@@ -13,10 +13,25 @@ reimplement the core mechanisms of
 compilation) on top of a MiniTorch GPT-2. We compare against the
 [official implementation](https://github.com/mlc-ai/xgrammar).
 
-**Status.** The model, decoding loop, workloads, the official-XGrammar baseline,
-and the benchmark and differential-testing harness are in place and tested. The
-grammar engines for Stages 1–3 (`naive`, `cached`, `toolgrammar`) are interfaces
-with written plans, ready to implement.
+## Status (2026-10-21)
+
+| Component | State |
+|---|---|
+| MiniTorch GPT-2 124M (pretrained, KV cache, CPU/CUDA/fused), matches HF | ✅ done |
+| Decode loop with grammar hook + per-phase timing | ✅ done |
+| Workloads (demo, BFCL, synthetic), validator, replay and benchmark harness | ✅ done |
+| Official XGrammar baseline behind our interface | ✅ done ([baseline results](results/2026-10-21_xgrammar_baseline/README.md)) |
+| **Stage 1** JSON-Schema compiler + naive matcher (`naive`) | ⬜ not started (interface + plan only) |
+| **Stage 2** adaptive token-mask cache (`cached`) | ⬜ not started |
+| **Stage 3** TagDispatch, lazy and cross-schema compilation (`toolgrammar`) | ⬜ not started |
+| Device-resident MiniTorch tensors (needed for meaningful end-to-end numbers) | ⬜ not started (see below) |
+
+**No ToolGrammar engine exists yet.** All grammar numbers so far come from
+official XGrammar. A first baseline run showed that a MiniTorch decode step
+takes about 1.3 s, because every CUDA op re-copies its inputs, including the
+weights, between host and device. The grammar costs only about 8 µs per step,
+so end-to-end overhead is currently unmeasurable. See the
+[baseline results](results/2026-10-21_xgrammar_baseline/README.md).
 
 ---
 
@@ -61,7 +76,9 @@ toolgrammar/
 │   ├── generate.py            # one constrained generation, prints output + timings
 │   ├── bench_mask.py          # engine microbenchmark (GPT-2 50K / Llama-3 128K tokenizers)
 │   ├── bench_e2e.py           # end-to-end GPT-2 throughput, overhead, valid rate
+│   ├── profile_step.py        # cProfile of one MiniTorch decode step + per-layer timings
 │   └── slurm/                 # PSC Bridges-2 job scripts (env.sh, test_gpu.sh, bench.sh)
+├── results/                   # dated benchmark runs (raw jsonl + README per run)
 └── tests/
     ├── test_gpt2.py               # MiniTorch vs HF logits (CPU, CUDA, fused), KV-cache consistency
     ├── test_generate.py           # constrained outputs validate; greedy == HF greedy
@@ -226,6 +243,14 @@ sbatch scripts/slurm/test_gpu.sh     # + CUDA / fused-kernel parity and hw4 Mini
 
 ### Integration and profiling (continuous) · Zhanqiu
 - MiniTorch integration: already in place (`model/`, `decoding/`).
+- **Priority, before the end-to-end evaluation: device-resident MiniTorch tensors.**
+  `scripts/profile_step.py` shows each CUDA op copying host↔device, including
+  re-uploading the weights (`lm_head` alone takes 339 ms per step). Keep the weights
+  and the KV cache on the GPU (e.g. persistent device buffers in
+  `cuda_kernel_ops`) so that only the logits return to the host. Target: a decode
+  step of tens of ms, where a µs-to-ms grammar overhead becomes measurable.
+- Replace the numpy `apply_bitmask_inplace` (unpacking 50K bits, ~0.2 ms) with a
+  vectorized or GPU kernel.
 - Overlap the CPU mask computation with the GPU forward pass (XGrammar's
   CPU/GPU overlap): compute the mask for step t+1 while the forward pass for
   step t is running.

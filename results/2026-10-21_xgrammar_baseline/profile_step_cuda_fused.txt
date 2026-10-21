@@ -1,0 +1,27 @@
+decode step: 1509.2 ms
+         434776 function calls (430489 primitive calls) in 4.528 seconds
+
+   Ordered by: internal time
+   List reduced from 139 to 15 due to restriction <15>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      804    1.399    0.002    2.746    0.003 /jet/home/zguo15/11868/toolgrammar/minitorch/cuda_kernel_ops.py:63(ret)
+    13557    1.055    0.000    1.055    0.000 {method 'astype' of 'numpy.ndarray' objects}
+      291    0.711    0.002    3.851    0.013 /jet/home/zguo15/11868/toolgrammar/minitorch/cuda_kernel_ops.py:296(matrix_multiply)
+     1974    0.325    0.000    0.325    0.000 {method 'flatten' of 'numpy.ndarray' objects}
+      576    0.304    0.001    0.380    0.001 /jet/home/zguo15/11868/toolgrammar/minitorch/cuda_kernel_ops.py:104(ret)
+     1896    0.261    0.000    0.261    0.000 {built-in method numpy.zeros}
+       75    0.038    0.001    0.054    0.001 /jet/home/zguo15/11868/toolgrammar/minitorch/cuda_kernel_ops.py:423(layernorm_fw)
+    13149    0.036    0.000    0.048    0.000 /jet/home/zguo15/11868/llmsys_hw3/.venv/lib/python3.12/site-packages/numpy/ctypeslib/_ctypeslib.py:187(from_param)
+    12774    0.027    0.000    0.041    0.000 /jet/home/zguo15/11868/llmsys_hw3/.venv/lib/python3.12/site-packages/numpy/ctypeslib/_ctypeslib.py:238(ndpointer)
+    13149    0.025    0.000    0.025    0.000 /jet/home/zguo15/.conda/envs/llmsys/lib/python3.12/ctypes/__init__.py:517(cast)
+    18477    0.021    0.000    0.021    0.000 {built-in method numpy.array}
+     1386    0.020    0.000    0.020    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor_data.py:188(is_contiguous)
+     4728    0.020    0.000    0.741    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor_data.py:158(__init__)
+3015/1488    0.019    0.000    4.471    0.003 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor_functions.py:46(apply)
+     1896    0.016    0.000    1.327    0.001 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor_functions.py:559(zeros_tensor_from_numpy)
+
+
+lm_head (768x50257): 338.7 ms
+fc_in   (768x3072):  22.8 ms
+q_proj  (768x768):   8.4 ms
