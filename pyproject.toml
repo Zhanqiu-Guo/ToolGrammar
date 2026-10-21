@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "toolgrammar"
+version = "0.1.0"
+description = "Grammar-constrained decoding for schema-valid tool calling in MiniTorch"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+include = ["toolgrammar*", "minitorch*"]
+
+[tool.setuptools.package-data]
+minitorch = ["cuda_kernels/*.so"]

@@ -1,0 +1,23 @@
+from .base import CompiledGrammar, GrammarEngine, GrammarMatcher
+from .bitmask import allocate_bitmask, apply_bitmask_inplace, bitmask_from_bool, bitmask_to_bool
+from .tokenizer_info import TokenizerInfo
+
+ENGINES = {
+    "xgrammar": "toolgrammar.grammar.xgrammar_backend:XGrammarEngine",  # official baseline
+    "naive": "toolgrammar.grammar.naive:NaiveEngine",                     # config (2), Stage 1
+    "cached": "toolgrammar.grammar.cached:CachedEngine",                  # config (3), Stage 2
+    "toolgrammar": "toolgrammar.grammar.dispatch:ToolGrammarEngine",      # config (4), Stage 3
+}
+
+
+def get_engine(name: str, tokenizer_info: TokenizerInfo, **kwargs) -> GrammarEngine:
+    import importlib
+
+    module, cls = ENGINES[name].split(":")
+    return getattr(importlib.import_module(module), cls)(tokenizer_info, **kwargs)
+
+
+__all__ = [
+    "CompiledGrammar", "GrammarEngine", "GrammarMatcher", "TokenizerInfo", "ENGINES", "get_engine",
+    "allocate_bitmask", "apply_bitmask_inplace", "bitmask_from_bool", "bitmask_to_bool",
+]

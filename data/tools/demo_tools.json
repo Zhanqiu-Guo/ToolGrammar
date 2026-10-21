@@ -1,0 +1,68 @@
+[
+  {
+    "name": "get_weather",
+    "description": "Get the current weather for a location.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "location": {
+          "type": "object",
+          "properties": {"city": {"type": "string"}, "country": {"type": "string"}},
+          "required": ["city"]
+        },
+        "unit": {"enum": ["celsius", "fahrenheit"]}
+      },
+      "required": ["location", "unit"]
+    }
+  },
+  {
+    "name": "web_search",
+    "description": "Search the web.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {"type": "string"},
+        "limit": {"type": "integer"},
+        "language": {"enum": ["en", "zh", "es", "fr", "de", "ja"]}
+      },
+      "required": ["query"]
+    }
+  },
+  {
+    "name": "create_calendar_event",
+    "description": "Create a calendar event.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {"type": "string"},
+        "time_range": {
+          "type": "object",
+          "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+          "required": ["start", "end"]
+        },
+        "location": {
+          "type": "object",
+          "properties": {"city": {"type": "string"}, "country": {"type": "string"}},
+          "required": ["city"]
+        },
+        "attendees": {"type": "array", "items": {"type": "string"}},
+        "all_day": {"type": "boolean"}
+      },
+      "required": ["title", "time_range"]
+    }
+  },
+  {
+    "name": "send_email",
+    "description": "Send an email.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "to": {"type": "array", "items": {"type": "string"}},
+        "subject": {"type": "string"},
+        "body": {"type": "string"},
+        "priority": {"enum": ["low", "normal", "high"]}
+      },
+      "required": ["to", "subject", "body"]
+    }
+  }
+]

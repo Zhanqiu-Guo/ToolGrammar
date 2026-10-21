@@ -1,0 +1,70 @@
+"""Official XGrammar behind the ToolGrammar interface.
+
+Serves as the comparison baseline and the reference for differential tests.
+It is built from *our* ``TokenizerInfo`` (raw byte vocabulary) so that both
+engines see exactly the same tokens.
+"""
+from __future__ import annotations
+
+import time
+
+import numpy as np
+
+from .base import CompiledGrammar, GrammarEngine, GrammarMatcher, Schema
+from .tokenizer_info import TokenizerInfo
+
+
+class XGrammarMatcher(GrammarMatcher):
+    def __init__(self, matcher, vocab_size: int):
+        import torch
+
+        self._m = matcher
+        self._torch = torch
+        self.vocab_size = vocab_size
+
+    def fill_next_token_bitmask(self, bitmask: np.ndarray) -> None:
+        # torch.from_numpy shares memory, so XGrammar writes straight into ``bitmask``.
+        t = self._torch.from_numpy(bitmask)
+        self._m.fill_next_token_bitmask(t if t.dim() == 2 else t.unsqueeze(0))
+
+    def accept_token(self, token_id: int) -> bool:
+        return self._m.accept_token(int(token_id))
+
+    def is_terminated(self) -> bool:
+        return self._m.is_terminated()
+
+    def reset(self) -> None:
+        self._m.reset()
+
+    def rollback(self, num_tokens: int) -> None:
+        self._m.rollback(num_tokens)
+
+
+class XGrammarEngine(GrammarEngine):
+    name = "xgrammar"
+
+    def __init__(self, tokenizer_info: TokenizerInfo, cache_enabled: bool = True,
+                 any_whitespace: bool = False):
+        super().__init__(tokenizer_info)
+        import xgrammar as xgr
+
+        self._xgr = xgr
+        self.xgr_tokenizer_info = xgr.TokenizerInfo(
+            tokenizer_info.decoded_vocab,
+            vocab_type=xgr.VocabType.RAW,
+            vocab_size=tokenizer_info.vocab_size,
+            stop_token_ids=tokenizer_info.stop_token_ids,
+        )
+        self.compiler = xgr.GrammarCompiler(self.xgr_tokenizer_info, cache_enabled=cache_enabled)
+        self.any_whitespace = any_whitespace
+
+    def compile_json_schema(self, schema: Schema) -> CompiledGrammar:
+        t = time.perf_counter()
+        cg = self.compiler.compile_json_schema(self._schema_str(schema), any_whitespace=self.any_whitespace)
+        return CompiledGrammar(cg, time.perf_counter() - t)
+
+    def matcher(self, compiled: CompiledGrammar) -> GrammarMatcher:
+        return XGrammarMatcher(self._xgr.GrammarMatcher(compiled.payload), self.vocab_size)
+
+    def stats(self):
+        return {"cache_size_bytes": self.compiler.get_cache_size_bytes()}

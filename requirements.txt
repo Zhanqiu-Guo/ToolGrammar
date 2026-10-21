@@ -1,0 +1,19 @@
+# MiniTorch
+numpy==2.3.5
+numba==0.63.1
+pycuda==2025.1.2
+torch==2.9.1
+
+# Model weights / tokenizers / workloads
+transformers>=4.57
+tokenizers
+huggingface_hub
+safetensors
+
+# Grammar baseline + validation
+xgrammar==0.2.8
+jsonschema
+
+# Tests
+pytest==9.0.2
+hypothesis==6.148.7

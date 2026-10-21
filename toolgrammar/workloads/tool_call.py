@@ -1,0 +1,62 @@
+"""Tool definitions -> schema of a single tool call.
+
+Tools use the OpenAI / BFCL function format::
+
+    {"name": "get_weather", "description": "...", "parameters": {<JSON Schema>}}
+
+A tool call is serialized as ``{"name": "<tool>", "arguments": {...}}``.
+"""
+from __future__ import annotations
+
+import copy
+from typing import Any, Dict, List
+
+# BFCL uses Python-flavoured type names.
+_BFCL_TYPES = {"dict": "object", "float": "number", "tuple": "array", "int": "integer",
+               "str": "string", "bool": "boolean", "list": "array"}
+_DROP_KEYS = {"optional", "default", "description", "format", "examples"}
+
+
+def normalize_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize a BFCL-style parameter schema into standard JSON Schema.
+
+    Drops documentation-only keys and closes objects (no additional properties).
+    """
+    s = {k: v for k, v in schema.items() if k not in _DROP_KEYS}
+    t = s.get("type")
+    if t == "any":
+        s.pop("type")
+    elif isinstance(t, str):
+        s["type"] = _BFCL_TYPES.get(t, t)
+    if "properties" in s:
+        s["properties"] = {name: normalize_schema(p) for name, p in s["properties"].items()}
+        s.setdefault("type", "object")
+    if s.get("type") == "object":
+        s.setdefault("properties", {})
+        s["additionalProperties"] = False
+    if isinstance(s.get("items"), dict):
+        s["items"] = normalize_schema(s["items"])
+    for key in ("anyOf", "oneOf"):
+        if key in s:
+            s[key] = [normalize_schema(x) for x in s[key]]
+    return s
+
+
+def normalize_tool(tool: Dict[str, Any]) -> Dict[str, Any]:
+    tool = copy.deepcopy(tool)
+    tool["parameters"] = normalize_schema(tool.get("parameters") or {"type": "object", "properties": {}})
+    return tool
+
+
+def tool_call_schema(tools: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Schema accepting exactly one call to any of ``tools`` (static, non-dispatched)."""
+    alts = []
+    for tool in tools:
+        tool = normalize_tool(tool)
+        alts.append({
+            "type": "object",
+            "properties": {"name": {"const": tool["name"]}, "arguments": tool["parameters"]},
+            "required": ["name", "arguments"],
+            "additionalProperties": False,
+        })
+    return alts[0] if len(alts) == 1 else {"anyOf": alts}

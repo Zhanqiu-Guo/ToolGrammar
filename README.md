@@ -1,0 +1,257 @@
+# ToolGrammar
+
+Grammar-constrained decoding for schema-valid tool calling in **MiniTorch**
+(11-868 LLM Systems course project, Fall 2026 — Boyao Wang, Zhanqiu Guo).
+
+At every decoding step the grammar engine computes a validity mask
+`m_t(v) ∈ {0,1}` over the vocabulary from the parser state and applies it to the
+logits before sampling, so only tokens that keep the output a valid tool call
+(`{"name": ..., "arguments": {...}}` that conforms to the tool's JSON Schema) can be emitted. We
+reimplement the core mechanisms of
+[XGrammar](https://arxiv.org/abs/2411.15100) (adaptive token-mask cache) and
+[XGrammar 2](https://arxiv.org/abs/2601.04426) (TagDispatch, lazy and cross-schema
+compilation) on top of a MiniTorch GPT-2. We compare against the
+[official implementation](https://github.com/mlc-ai/xgrammar).
+
+**Status.** The model, decoding loop, workloads, the official-XGrammar baseline,
+and the benchmark and differential-testing harness are in place and tested. The
+grammar engines for Stages 1–3 (`naive`, `cached`, `toolgrammar`) are interfaces
+with written plans, ready to implement.
+
+---
+
+## Repository layout
+
+```
+toolgrammar/
+├── minitorch/                 # MiniTorch from hw4: tensors, autodiff, numba CPU ops,
+│   ├── cuda_kernel_ops.py     #   CUDA ops + fused softmax/layernorm kernels (hw4)
+│   └── ...                    #   (training-only pieces removed, see "Changes from hw4")
+├── src/                       # CUDA sources: combine.cu, softmax_kernel.cu, layernorm_kernel.cu
+├── compile_cuda.sh            # builds minitorch/cuda_kernels/*.so (run on a GPU node)
+│
+├── toolgrammar/
+│   ├── model/
+│   │   ├── gpt2.py            # inference-only GPT-2 on MiniTorch (KV cache, last-position lm_head)
+│   │   ├── weights.py         # HF safetensors -> MiniTorch; make_backend("cpu"|"cuda")
+│   │   └── hf_reference.py    # PyTorch/HF GPT-2, same interface (parity checks, XGrammar baseline)
+│   ├── grammar/
+│   │   ├── base.py            # GrammarEngine / GrammarMatcher interfaces  <- all engines implement
+│   │   ├── bitmask.py         # packed int32 token bitmask (XGrammar-compatible layout)
+│   │   ├── tokenizer_info.py  # vocab -> raw bytes (byte-level BPE), special/stop tokens
+│   │   ├── xgrammar_backend.py# official XGrammar behind our interface (baseline + oracle)
+│   │   ├── json_schema.py     # [Stage 1] JSON Schema subset -> grammar            (TODO)
+│   │   ├── naive.py           # [Stage 1] vocabulary-wide per-token matching        (TODO)
+│   │   ├── cached.py          # [Stage 2] adaptive token-mask cache                 (TODO)
+│   │   └── dispatch.py        # [Stage 3] TagDispatch + lazy / cross-schema cache   (TODO)
+│   ├── decoding/
+│   │   ├── generate.py        # decode loop: forward -> fill mask -> apply -> sample -> accept (timed)
+│   │   └── sampling.py        # greedy / temperature / top-k
+│   ├── workloads/
+│   │   ├── tool_call.py       # tools -> tool-call schema; BFCL schema normalization
+│   │   ├── bfcl.py            # BFCL v3 loader (HF dataset)
+│   │   ├── synthetic.py       # tool sets with #tools / complexity / overlap knobs
+│   │   ├── instances.py       # random valid instances -> replay traces
+│   │   └── prompts.py         # few-shot prompt for base GPT-2
+│   └── eval/
+│       ├── validate.py        # independent check with `jsonschema`
+│       └── replay.py          # model-free trace replay: mask latency + bit-exact diff vs. reference
+├── data/tools/demo_tools.json # weather / search / calendar / email tools (overlapping fragments)
+├── scripts/
+│   ├── generate.py            # one constrained generation, prints output + timings
+│   ├── bench_mask.py          # engine microbenchmark (GPT-2 50K / Llama-3 128K tokenizers)
+│   ├── bench_e2e.py           # end-to-end GPT-2 throughput, overhead, valid rate
+│   └── slurm/                 # PSC Bridges-2 job scripts (env.sh, test_gpu.sh, bench.sh)
+└── tests/
+    ├── test_gpt2.py               # MiniTorch vs HF logits (CPU, CUDA, fused), KV-cache consistency
+    ├── test_generate.py           # constrained outputs validate; greedy == HF greedy
+    ├── test_engine_conformance.py # every engine vs. XGrammar, bit-exact masks (auto-enabled per stage)
+    ├── test_tokenizer_info.py     # decoded vocab == XGrammar's (GPT-2, Llama-3)
+    ├── test_bitmask.py, test_workloads.py
+    └── minitorch/                 # hw4 MiniTorch regression tests (CUDA ones run on GPU nodes)
+```
+
+### Data flow of one decoding step
+
+```
+           ┌──────────── GPU (MiniTorch CUDA ops) ────────────┐   ┌──────────── CPU ─────────────┐
+token_t ─▶ │ GPT2.forward(token_t, KVCache) ─▶ logits_t (V,)  │ ─▶│ apply_bitmask_inplace        │
+           └──────────────────────────────────────────────────┘   │   ▲                          │
+                                                                  │ matcher.fill_next_token_bitmask
+                                                                  │ sampler ─▶ token_{t+1}       │
+                                                                  │ matcher.accept_token(token)  │
+                                                                  └──────────────────────────────┘
+```
+
+`generate()` times each phase separately (`forward_s`, `mask_fill_s`,
+`mask_apply_s`, `sample_s`, `accept_s`). This lets us report grammar overhead
+relative to the model forward pass.
+
+### Engine interface (what Stages 1–3 implement)
+
+```python
+class GrammarEngine:                      # one per tokenizer; owns compilation caches
+    def compile_json_schema(self, schema) -> CompiledGrammar
+    def compile_tool_calls(self, tools)   -> CompiledGrammar   # default: static anyOf schema
+    def matcher(self, compiled)           -> GrammarMatcher
+    def stats(self) -> dict                                    # cache hits, memory, ...
+
+class GrammarMatcher:                     # one per request; holds the parser state
+    def fill_next_token_bitmask(self, bitmask: np.ndarray)    # int32[ceil(V/32)]
+    def accept_token(self, token_id) -> bool
+    def is_terminated(self) -> bool
+```
+
+Engines are registered in `toolgrammar/grammar/__init__.py::ENGINES`
+(`xgrammar`, `naive`, `cached`, `toolgrammar`) and selected with `--engine` or
+`--engines` in every script. The bitmask uses XGrammar's layout: bit `i % 32` of
+word `i // 32` means token `i` is allowed. So
+`tests/test_engine_conformance.py` can compare our masks to the official ones
+bit for bit, at every step of random valid traces. An engine that still raises
+`NotImplementedError` is skipped; once a stage is implemented, its conformance
+tests run automatically.
+
+---
+
+## Changes from hw4
+
+| | hw4 | here |
+|---|---|---|
+| Model | `DecoderLM`: 4 fixed layers, FFN 256, trained from scratch | `toolgrammar/model/gpt2.py`: any GPT-2 config (124M: 12L/12H/768/3072), **pretrained HF weights** |
+| Weights | `Parameter`s (autograd graph built every op) | plain tensors, no autograd graph during inference |
+| Decoding | argmax over full re-forward each step (hw3 `generate`) | **KV cache**, `lm_head` on the last position only, grammar hook, per-phase timing |
+| Embedding | `one_hot @ W` (a T×50257 matmul) | host-side gather |
+| CPU backend | `FastOps.matrix_multiply` only handled 3-D | 4-D batched matmul (attention) fixed |
+| Backends | fused-op attributes required on every backend | optional, so `FastOps` (CPU) works as a backend |
+| Kernels | `.so` paths relative to the CWD | resolved relative to the package |
+| Removed | — | machine-translation training script, datasets, tokenizer training, `fast_conv`, `DecoderLM`, training logs/workdirs |
+
+MiniTorch keeps tensor storage in host numpy arrays, and each CUDA op copies to
+and from the device. The KV cache is therefore stored as numpy and concatenated
+on the host, which adds no extra transfers. Note that the fused hw4 layernorm
+kernel hard-codes `eps = 1e-8`, while GPT-2 uses `1e-5`. The difference is
+negligible and covered by the parity tests' tolerance.
+
+---
+
+## Setup
+
+On PSC Bridges-2 we reuse the course venv (Python 3.12, torch 2.9.1 + cu128):
+
+```bash
+source ~/11868/llmsys_hw3/.venv/bin/activate     # or: python -m venv .venv && pip install -r requirements.txt
+pip install xgrammar==0.2.8 jsonschema           # if not present
+```
+
+GPU node (V100):
+
+```bash
+interact -p GPU-shared --gres=gpu:v100-32:1 -t 1:00:00
+source scripts/slurm/env.sh                       # module load cuda/12.4.0 + venv
+./compile_cuda.sh                                 # builds minitorch/cuda_kernels/*.so
+```
+
+Weights (`gpt2`), tokenizers (`gpt2`, `NousResearch/Meta-Llama-3-8B-Instruct`,
+an ungated copy of the Llama-3 tokenizer) and BFCL are downloaded from the
+Hugging Face Hub on first use.
+
+## Usage
+
+```bash
+# one constrained tool call with the MiniTorch GPT-2 on GPU
+python scripts/generate.py --engine xgrammar --query "What's the weather in Pittsburgh in celsius?"
+python scripts/generate.py --engine none                     # unconstrained, for comparison
+python scripts/generate.py --model hf --device cpu           # PyTorch reference model
+
+# engine microbenchmark (no model): compile time + per-step mask latency
+python scripts/bench_mask.py --engines xgrammar --tokenizers gpt2 llama3 \
+    --tools demo synthetic:16:nested:high bfcl:multiple:32 --out results/mask.jsonl
+# ... with bit-exact differential checking against official XGrammar
+python scripts/bench_mask.py --engines cached --check-against xgrammar
+
+# end-to-end: throughput, overhead vs. unconstrained, schema-valid rate
+python scripts/bench_e2e.py --engines none xgrammar --tools demo --n 8
+python scripts/bench_e2e.py --engines none xgrammar --tools bfcl:multiple --bfcl-queries --n 20
+
+# batch jobs
+mkdir -p logs && sbatch scripts/slurm/test_gpu.sh      # full test suite on a V100
+mkdir -p logs && sbatch scripts/slurm/bench.sh         # benchmark sweep -> results/*.jsonl
+```
+
+Tool-set specs (`--tools`): `demo`, `bfcl:<category>[:<n>]`,
+`synthetic:<n_tools>[:<simple|nested|enum>[:<low|medium|high>]]`.
+
+## Tests
+
+```bash
+python -m pytest -m "not slow"       # CPU, ~minutes: bitmask, tokenizer, workloads, engine conformance, generation (HF)
+python -m pytest                     # + MiniTorch GPT-2 on CPU (numba): parity vs HF, greedy == HF
+sbatch scripts/slurm/test_gpu.sh     # + CUDA / fused-kernel parity and hw4 MiniTorch CUDA tests
+```
+
+---
+
+## Implementation plan
+
+### Stage 1 — baseline compiler + naive matcher (Oct 5 – Oct 18) · Boyao
+- `grammar/json_schema.py`: compile the schema subset (primitives, `enum`/`const`,
+  `required`, nested objects, arrays, string escaping, `anyOf`) into a grammar IR.
+  Format output like XGrammar's `any_whitespace=False` so masks can be diffed.
+- A byte-level pushdown automaton / parser state with copy (or rollback) support.
+- `grammar/naive.py`: for each step, run **every** token's bytes through a copy of
+  the state. Allow stop tokens only when the grammar can terminate.
+- Done when: `test_engine_conformance.py[naive-*]` passes (bit-exact against XGrammar).
+
+### Stage 2 — XGrammar-style adaptive token-mask cache (Oct 19 – Nov 4) · Boyao
+- At compile time, classify each token, for each automaton position, as
+  context-independent (accepted or rejected) or context-dependent. Store each
+  entry in the cheapest form (accepted list, rejected list, or bitset).
+- At runtime, merge the cached masks and check only the context-dependent tokens
+  against the full stack. Walk a prefix trie over the sorted vocabulary.
+- Report compile time, cache memory, and the fraction of context-dependent tokens.
+- **Mid-term report (Nov 4):** configurations (2) and (3) compared with XGrammar
+  on the mask microbenchmark (GPT-2 50K / Llama-3 128K vocabularies).
+
+### Stage 3 — XGrammar 2-inspired dispatch and compilation (Nov 5 – Nov 25) · Zhanqiu
+- `grammar/dispatch.py`: **TagDispatch** switches from free text to the tool-call
+  grammar on a trigger. Once the `name` is decoded, it switches to that tool's
+  argument grammar.
+- **Lazy (JIT) compilation:** compile a tool's argument grammar and mask cache
+  only when that tool is first selected.
+- **Cross-schema cache:** hash-cons grammar fragments by canonical form
+  (`location`, `date`, enums, ...) and share their mask-cache entries across tools
+  and requests. Optional extension: LRU vs. compile-cost-aware eviction.
+- Measure time-to-first-constrained-token, compile time, cache hit rate, and
+  memory vs. #tools (1/4/16/32) × overlap (low/medium/high) × static vs. dynamic tool sets.
+
+### Integration and profiling (continuous) · Zhanqiu
+- MiniTorch integration: already in place (`model/`, `decoding/`).
+- Overlap the CPU mask computation with the GPU forward pass (XGrammar's
+  CPU/GPU overlap): compute the mask for step t+1 while the forward pass for
+  step t is running.
+- Profile per-phase latency in `generate()`. Reduce MiniTorch forward overhead
+  where it hides the grammar overhead (e.g. host↔device copies).
+
+### Evaluation matrix (Nov 16 – Dec 3)
+
+| Config | Engine flag | What it isolates |
+|---|---|---|
+| (1) unconstrained | `none` | model-only throughput |
+| (2) naive | `naive` | cost of vocabulary-wide checking |
+| (3) XGrammar-style cache | `cached` | adaptive mask cache |
+| (4) full ToolGrammar | `toolgrammar` | + dispatch, lazy and cross-schema compilation |
+| reference | `xgrammar` | official implementation (differential + baseline) |
+
+Metrics: grammar compile latency, per-step mask latency (`bench_mask.py`),
+end-to-end tokens/s and overhead relative to (1) (`bench_e2e.py`), cache hit
+rate and memory (`engine.stats()`), and schema-valid rate (`eval/validate.py`).
+Ablations turn off the mask cache, dispatch, lazy compilation, and cross-schema
+reuse one at a time. Tool-selection accuracy is **not** a goal: GPT-2 is not
+tuned for tool calling, so the valid rate only checks that the constraint
+mechanism works.
+
+### Milestones
+- **Minimum deliverable:** a correct MiniTorch constrained decoder with an adaptive
+  token-mask cache that measurably beats naive checking (Stages 1–2).
+- **Second milestone:** dynamic dispatch and cross-schema caching (Stage 3).
+- Presentation Dec 4 · final report Dec 6.
