@@ -55,7 +55,7 @@ toolgrammar/
 │   │   ├── bitmask.py         # packed int32 token bitmask (XGrammar-compatible layout)
 │   │   ├── tokenizer_info.py  # vocab -> raw bytes (byte-level BPE), special/stop tokens
 │   │   ├── xgrammar_backend.py# official XGrammar behind our interface (baseline + oracle)
-│   │   ├── json_schema.py     # [Stage 1] JSON Schema subset -> grammar            (TODO)
+│   │   ├── json_schema.py     # [Stage 1] JSON Schema subset -> grammar            (TODO; target: docs/xgrammar_reference.md)
 │   │   ├── naive.py           # [Stage 1] vocabulary-wide per-token matching        (TODO)
 │   │   ├── cached.py          # [Stage 2] adaptive token-mask cache                 (TODO)
 │   │   └── dispatch.py        # [Stage 3] TagDispatch + lazy / cross-schema cache   (TODO)
