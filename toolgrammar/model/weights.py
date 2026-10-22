@@ -53,6 +53,11 @@ def load_hf_state_dict(model_name: str = "gpt2") -> tuple[GPT2Config, Dict[str, 
     return cfg, weights
 
 
-def load_gpt2(model_name: str = "gpt2", device: str = "cpu", use_fused_kernel: bool = False) -> GPT2:
+def load_gpt2(model_name: str = "gpt2", device: str = "cpu", use_fused_kernel: bool = False,
+              resident_weights: bool = True) -> GPT2:
+    """``resident_weights`` (CUDA only): upload weights once instead of on every op."""
     cfg, weights = load_hf_state_dict(model_name)
-    return GPT2(cfg, weights, make_backend(device), use_fused_kernel=use_fused_kernel)
+    model = GPT2(cfg, weights, make_backend(device), use_fused_kernel=use_fused_kernel)
+    if device == "cuda" and resident_weights:
+        model.make_resident()
+    return model

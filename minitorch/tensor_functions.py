@@ -388,7 +388,8 @@ class Attn_Softmax(Function):
         inp = inp.contiguous()
       if not mask._tensor.is_contiguous():
         mask = mask.contiguous()
-      out = minitorch.Tensor.make(inp._tensor._storage, inp.shape, backend=inp.backend)
+      # ToolGrammar: explicit copy, the kernel writes in place (storage is no longer copied by make)
+      out = minitorch.Tensor.make(inp._tensor._storage.copy(), inp.shape, backend=inp.backend)
       out = inp.f.attn_softmax_fw(out, mask)
       ctx.save_for_backward(out, mask)
       return out

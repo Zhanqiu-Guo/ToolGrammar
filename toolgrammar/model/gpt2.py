@@ -202,6 +202,19 @@ class GPT2:
         # Tied with wte, no bias.
         self.lm_head = Linear(self.wte.T, None, backend)
 
+    def make_resident(self) -> int:
+        """Keep every weight on the GPU (CUDA backend only). Returns #bytes uploaded."""
+        from minitorch.cuda_kernel_ops import register_persistent
+
+        tensors = [self.lm_head.weight, self.ln_f.weight, self.ln_f.bias]
+        for blk in self.blocks:
+            for lin in (blk.q_proj, blk.k_proj, blk.v_proj, blk.out_proj, blk.fc_in, blk.fc_out):
+                tensors += [lin.weight] + ([lin.bias] if lin.bias is not None else [])
+            tensors += [blk.ln_1.weight, blk.ln_1.bias, blk.ln_2.weight, blk.ln_2.bias]
+        for t in tensors:
+            register_persistent(t)
+        return sum(t._tensor._storage.nbytes for t in tensors)
+
     def new_cache(self) -> KVCache:
         return KVCache(self.cfg.n_layer)
 

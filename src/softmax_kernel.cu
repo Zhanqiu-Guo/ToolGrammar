@@ -5,6 +5,7 @@
 
 #include "includes/block_reduce.h"
 #include "includes/kernels.h"
+#include "includes/device_pool.h"  // ToolGrammar: pooled allocations
 
 #include <cooperative_groups.h>
 
@@ -233,8 +234,8 @@ void launch_attn_softmax(float *inp, const float *attn_mask,
   int attn_mask_size = batch_size * to_len * float_size;
 
   float *d_inp, *d_attn_mask;
-  cudaMalloc((void **)&d_inp, inp_size);
-  cudaMalloc((void **)&d_attn_mask, attn_mask_size);
+  poolMalloc((void **)&d_inp, inp_size);
+  poolMalloc((void **)&d_attn_mask, attn_mask_size);
 
   cudaMemcpy(d_inp, inp, inp_size, cudaMemcpyHostToDevice);
   cudaMemcpy(d_attn_mask, attn_mask, attn_mask_size, cudaMemcpyHostToDevice);
@@ -279,8 +280,8 @@ void launch_attn_softmax(float *inp, const float *attn_mask,
   }
 
   // Free memory on device
-  cudaFree(d_inp);
-  cudaFree(d_attn_mask);
+  poolFree(d_inp);
+  poolFree(d_attn_mask);
 
 }}
 
@@ -347,7 +348,7 @@ void launch_attn_softmax_bw(float *out_grad,
   float *d_grad, *d_out;
   size_t size = (size_t)rows * softmax_len * sizeof(float);
   size_t allocated_size = (size_t)grid_dim.x * warps_per_block * softmax_len * sizeof(float);
-  cudaMalloc((void **)&d_grad, 2 * allocated_size);
+  poolMalloc((void **)&d_grad, 2 * allocated_size);
   d_out = d_grad + allocated_size / sizeof(float);
   if (allocated_size > size) {
     cudaMemsetAsync(d_grad + (size_t)rows * softmax_len, 0, allocated_size - size, stream);
@@ -387,7 +388,7 @@ void launch_attn_softmax_bw(float *out_grad,
   
 
   // Free memory on device
-  cudaFree(d_grad);
+  poolFree(d_grad);
   // END ASSIGN4_1_2
 
 }}

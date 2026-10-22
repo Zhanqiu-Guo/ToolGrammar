@@ -162,7 +162,10 @@ class TensorData:
         strides: Optional[UserStrides] = None,
     ):
         if isinstance(storage, np.ndarray):
-            self._storage = storage.astype(datatype)
+            # ToolGrammar: no copy when already float32 (hw4 copied the whole storage on every
+            # view/make, e.g. 154 MB per lm_head call). Tensors made from the same storage now
+            # share it, as views should; the two in-place kernels below copy explicitly.
+            self._storage = storage.astype(datatype, copy=False)
         else:
             self._storage = array(storage, dtype=datatype)
 

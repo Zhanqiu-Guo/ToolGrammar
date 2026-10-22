@@ -53,12 +53,15 @@ class SchemaCompiler:
         g = self.g
         if not g.has("basic_string"):
             hexd = char_class("A-Fa-f0-9")
-            esc = g.define("basic_escape", [(char_class('"\\/bfnrt'),), (Lit(b"u"), hexd, hexd, hexd, hexd)])
             sub = g.declare("basic_string_sub")
+            # Escapes are inlined (not a separate rule): same language, but an escape's
+            # continuation stays inside basic_string_sub, whose FOLLOW is small, so the
+            # Stage 2 cache leaves far fewer tokens context-dependent.
             g.define("basic_string_sub", [
                 (Lit(b'"'),),
                 (CharClass(((0, 0x1F), (ord('"'), ord('"')), (ord("\\"), ord("\\"))), negated=True), Ref(sub)),
-                (Lit(b"\\"), Ref(esc), Ref(sub)),
+                (Lit(b"\\"), char_class('"\\/bfnrt'), Ref(sub)),
+                (Lit(b"\\u"), hexd, hexd, hexd, hexd, Ref(sub)),
             ])
             g.define("basic_string", [(Lit(b'"'), Ref(sub))])
         return g.ref("basic_string")

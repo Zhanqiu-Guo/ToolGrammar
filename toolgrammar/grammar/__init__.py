@@ -6,6 +6,8 @@ ENGINES = {
     "xgrammar": "toolgrammar.grammar.xgrammar_backend:XGrammarEngine",  # official baseline
     "naive": "toolgrammar.grammar.naive:NaiveEngine",                     # config (2), Stage 1
     "cached": "toolgrammar.grammar.cached:CachedEngine",                  # config (3), Stage 2
+    "cached_lazy": "toolgrammar.grammar.cached:LazyCachedEngine",         # Stage 2 ablation: no precompute
+    "cached_noexp": "toolgrammar.grammar.cached:NoExpansionCachedEngine", # Stage 2 ablation: no context expansion
     "toolgrammar": "toolgrammar.grammar.dispatch:ToolGrammarEngine",      # config (4), Stage 3
 }
 

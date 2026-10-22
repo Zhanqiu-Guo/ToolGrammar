@@ -3,14 +3,15 @@
 #SBATCH --gres=gpu:v100-32:1
 #SBATCH -t 02:00:00
 #SBATCH -o logs/%x-%j.out
-# Usage (from repo root): mkdir -p logs && sbatch scripts/slurm/bench.sh
+# End-to-end benchmark: MiniTorch GPT-2 on a V100, every grammar engine on the same requests.
+# Usage (from repo root): mkdir -p logs && OUT=results/<run> sbatch scripts/slurm/bench.sh
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
 source scripts/slurm/env.sh
 nvidia-smi -L
 ./compile_cuda.sh
-mkdir -p results
-python scripts/bench_mask.py --engines xgrammar --tokenizers gpt2 llama3 \
-    --tools demo synthetic:16:nested:high bfcl:multiple:32 --out results/mask.jsonl
-python scripts/bench_e2e.py --engines none xgrammar --tools demo --n 8 --out results/e2e.jsonl
-python scripts/profile_step.py --device cuda
+OUT="${OUT:-results/latest}"
+mkdir -p "$OUT"
+python scripts/profile_step.py --device cuda > "$OUT/profile_step_cuda_fused.txt"
+python scripts/bench_e2e.py --engines none xgrammar cached naive --tools demo --n 8 --out "$OUT/e2e.jsonl"
+python scripts/bench_e2e.py --engines none xgrammar cached --tools bfcl:multiple --bfcl-queries --n 20 --out "$OUT/e2e.jsonl"

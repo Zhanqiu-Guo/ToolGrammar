@@ -22,16 +22,13 @@ compilation) on top of a MiniTorch GPT-2. We compare against the
 | Workloads (demo, BFCL, synthetic), validator, replay and benchmark harness | ✅ done |
 | Official XGrammar baseline behind our interface | ✅ done ([baseline results](results/2026-10-21_xgrammar_baseline/README.md)) |
 | **Stage 1** JSON-Schema compiler + naive matcher (`naive`) | ✅ done, bit-identical to XGrammar (`tests/test_engine_conformance.py`, `tests/test_json_schema.py`) |
-| **Stage 2** adaptive token-mask cache (`cached`) | ⬜ not started |
+| **Stage 2** adaptive token-mask cache + context expansion (`cached`) | ✅ done, bit-identical ([results](results/2026-10-21_stage2_cached/README.md)) |
 | **Stage 3** TagDispatch, lazy and cross-schema compilation (`toolgrammar`) | ⬜ not started |
-| Device-resident MiniTorch tensors (needed for meaningful end-to-end numbers) | ⬜ not started (see below) |
+| MiniTorch inference performance (memory pool, resident weights) | ✅ decode step 1,509 → 171 ms ([details](docs/CHANGES.md#4-minitorch-inference-performance-decode-step-1509-ms--171-ms-on-a-v100)) |
 
-Stage 1 (`naive`) is implemented and its masks are bit-identical to XGrammar's.
-Stages 2–3 are not implemented yet. A first baseline run showed that a MiniTorch decode step
-takes about 1.3 s, because every CUDA op re-copies its inputs, including the
-weights, between host and device. The grammar costs only about 8 µs per step,
-so end-to-end overhead is currently unmeasurable. See the
-[baseline results](results/2026-10-21_xgrammar_baseline/README.md).
+Stages 1–2 (`naive`, `cached`) are implemented and bit-identical to XGrammar.
+Stage 3 is next. Every change relative to hw4 is listed in
+[docs/CHANGES.md](docs/CHANGES.md).
 
 ---
 
@@ -59,7 +56,8 @@ toolgrammar/
 │   │   ├── json_schema.py     # [Stage 1] JSON Schema subset -> grammar IR (same language as XGrammar)
 │   │   ├── parser.py          # [Stage 1] byte-level nondeterministic PDA, UTF-8 validation like XGrammar
 │   │   ├── naive.py           # [Stage 1] vocabulary-wide per-token matching
-│   │   ├── cached.py          # [Stage 2] adaptive token-mask cache                 (TODO)
+│   │   ├── vocab_trie.py      # [Stage 2] byte trie of the vocabulary (DFS-numbered subtrees)
+│   │   ├── cached.py          # [Stage 2] adaptive token-mask cache + context expansion
 │   │   └── dispatch.py        # [Stage 3] TagDispatch + lazy / cross-schema cache   (TODO)
 │   ├── decoding/
 │   │   ├── generate.py        # decode loop: forward -> fill mask -> apply -> sample -> accept (timed)
@@ -239,6 +237,11 @@ sbatch scripts/slurm/test_gpu.sh     # + CUDA / fused-kernel parity and hw4 Mini
 - Report compile time, cache memory, and the fraction of context-dependent tokens.
 - **Mid-term report (Nov 4):** configurations (2) and (3) compared with XGrammar
   on the mask microbenchmark (GPT-2 50K / Llama-3 128K vocabularies).
+- **✅ Done (2026-10-21).** `vocab_trie.py` + `cached.py`, plus **context
+  expansion** (FOLLOW sets) and string-escape inlining. These cut Llama-3 p99 by 6–8×.
+  Ablations: `cached_noexp`, `cached_lazy`. Mean mask time 58–388 µs vs. 170–840 ms
+  (naive) and 13–25 µs (XGrammar, C++). See
+  [results](results/2026-10-21_stage2_cached/README.md).
 
 ### Stage 3 — XGrammar 2-inspired dispatch and compilation (Nov 5 – Nov 25) · Zhanqiu
 - `grammar/dispatch.py`: **TagDispatch** switches from free text to the tool-call
@@ -254,7 +257,11 @@ sbatch scripts/slurm/test_gpu.sh     # + CUDA / fused-kernel parity and hw4 Mini
 
 ### Integration and profiling (continuous) · Zhanqiu
 - MiniTorch integration: already in place (`model/`, `decoding/`).
-- **Priority, before the end-to-end evaluation: device-resident MiniTorch tensors.**
+- **✅ Done (2026-10-21): MiniTorch inference performance.** The memory pool,
+  resident weights and copy fixes bring a decode step from 1,509 ms to 171 ms
+  ([docs/CHANGES.md §4](docs/CHANGES.md)). Optional next step: keep activations
+  on the device across ops. The original analysis:
+- *Device-resident MiniTorch tensors.*
   `scripts/profile_step.py` shows each CUDA op copying host↔device, including
   re-uploading the weights (`lm_head` alone takes 339 ms per step). Keep the weights
   and the KV cache on the GPU (e.g. persistent device buffers in

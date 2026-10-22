@@ -1,5 +1,6 @@
 #include "includes/block_reduce.h"
 #include "includes/kernels.h"
+#include "includes/device_pool.h"  // ToolGrammar: pooled allocations
 #include "includes/cuda_util.h"
 
 #include <cooperative_groups.h>
@@ -97,12 +98,12 @@ void launch_layernorm(float *ln_res, float *vars, float *means,
 
 
   float *d_ln_res, *d_vars, *d_means, *d_inp, *d_scale, *d_bias;
-  cudaMalloc((void **)&d_ln_res, output_size);
-  cudaMalloc((void **)&d_vars, var_size);
-  cudaMalloc((void **)&d_means, mean_size);
-  cudaMalloc((void **)&d_inp, input_size);
-  cudaMalloc((void **)&d_scale, scale_size);
-  cudaMalloc((void **)&d_bias, bias_size);
+  poolMalloc((void **)&d_ln_res, output_size);
+  poolMalloc((void **)&d_vars, var_size);
+  poolMalloc((void **)&d_means, mean_size);
+  poolMalloc((void **)&d_inp, input_size);
+  poolMalloc((void **)&d_scale, scale_size);
+  poolMalloc((void **)&d_bias, bias_size);
 
   cudaMemcpy(d_inp, inp, input_size, cudaMemcpyHostToDevice);
   cudaMemcpy(d_scale, scale, scale_size, cudaMemcpyHostToDevice);
@@ -132,12 +133,12 @@ void launch_layernorm(float *ln_res, float *vars, float *means,
   }
 
   // Free memory on device
-  cudaFree(d_ln_res);
-  cudaFree(d_vars);
-  cudaFree(d_means);
-  cudaFree(d_inp);
-  cudaFree(d_scale);
-  cudaFree(d_bias);
+  poolFree(d_ln_res);
+  poolFree(d_vars);
+  poolFree(d_means);
+  poolFree(d_inp);
+  poolFree(d_scale);
+  poolFree(d_bias);
 
 }
 }
@@ -330,15 +331,15 @@ void launch_layernorm_bw(float *gamma_grad, float *betta_grad, float *inp_grad,
   int gamma_betta_size = hidden_dim * sizeof(float);
   int vars_means_size = batch_size * sizeof(float);
 
-  cudaMalloc((void **)&d_gamma_grad, gamma_betta_size);
-  cudaMalloc((void **)&d_betta_grad, gamma_betta_size);
-  cudaMalloc((void **)&d_inp_grad, grad_output_size);
-  cudaMalloc((void **)&d_out_grad, grad_output_size);
-  cudaMalloc((void **)&d_inp, grad_output_size);
-  cudaMalloc((void **)&d_gamma, gamma_betta_size);
-  cudaMalloc((void **)&d_betta, gamma_betta_size);
-  cudaMalloc((void **)&d_vars, vars_means_size);
-  cudaMalloc((void **)&d_means, vars_means_size);
+  poolMalloc((void **)&d_gamma_grad, gamma_betta_size);
+  poolMalloc((void **)&d_betta_grad, gamma_betta_size);
+  poolMalloc((void **)&d_inp_grad, grad_output_size);
+  poolMalloc((void **)&d_out_grad, grad_output_size);
+  poolMalloc((void **)&d_inp, grad_output_size);
+  poolMalloc((void **)&d_gamma, gamma_betta_size);
+  poolMalloc((void **)&d_betta, gamma_betta_size);
+  poolMalloc((void **)&d_vars, vars_means_size);
+  poolMalloc((void **)&d_means, vars_means_size);
 
   // Copy memory to device
   cudaMemcpy((void *)d_out_grad, out_grad, grad_output_size, cudaMemcpyHostToDevice);
@@ -380,14 +381,14 @@ void launch_layernorm_bw(float *gamma_grad, float *betta_grad, float *inp_grad,
   cudaMemcpy(inp_grad, d_inp_grad, grad_output_size, cudaMemcpyDeviceToHost);
 
   // Free device memory
-  cudaFree(d_gamma_grad);
-  cudaFree(d_betta_grad);
-  cudaFree(d_inp_grad);
-  cudaFree((void *)d_out_grad);
-  cudaFree((void *)d_inp);
-  cudaFree((void *)d_gamma);
-  cudaFree((void *)d_betta);
-  cudaFree((void *)d_vars);
-  cudaFree((void *)d_means);
+  poolFree(d_gamma_grad);
+  poolFree(d_betta_grad);
+  poolFree(d_inp_grad);
+  poolFree((void *)d_out_grad);
+  poolFree((void *)d_inp);
+  poolFree((void *)d_gamma);
+  poolFree((void *)d_betta);
+  poolFree((void *)d_vars);
+  poolFree((void *)d_means);
 }}
 }}

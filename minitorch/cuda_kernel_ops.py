@@ -28,6 +28,27 @@ _KERNEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cuda_ker
 lib = ctypes.CDLL(os.path.join(_KERNEL_DIR, "combine.so"))
 lib_softmax = ctypes.CDLL(os.path.join(_KERNEL_DIR, "softmax_kernel.so"))
 lib_layernorm = ctypes.CDLL(os.path.join(_KERNEL_DIR, "layernorm_kernel.so"))
+
+# ToolGrammar: resident device copies of host arrays (see src/includes/device_pool.h).
+lib.RegisterPersistent.argtypes = [np.ctypeslib.ndpointer(dtype=np.float32, ndim=1, flags="C_CONTIGUOUS"), ctypes.c_long]
+lib.RegisterPersistent.restype = ctypes.c_int
+lib.UnregisterPersistent.argtypes = [ctypes.c_void_p]
+lib.UnregisterPersistent.restype = None
+
+
+def register_persistent(t: Tensor) -> None:
+    """Upload ``t``'s storage to the GPU once; later CUDA ops reading it skip the copy.
+
+    The storage must not be modified afterwards (inference weights). The device copy
+    is released automatically when the host array is garbage-collected, so a new
+    array allocated at the same address can never hit a stale copy.
+    """
+    import weakref
+
+    storage = t._tensor._storage
+    if lib.RegisterPersistent(storage, storage.size) != 0:
+        raise RuntimeError("RegisterPersistent failed (out of GPU memory?)")
+    weakref.finalize(storage, lib.UnregisterPersistent, storage.ctypes.data)
 datatype = np.float32
 
 # function map
@@ -410,7 +431,8 @@ class CudaKernelOps(TensorOps):
       #   BEGIN ASSIGN4_1_2
       if not out_grad._tensor.is_contiguous():
         out_grad = out_grad.contiguous()
-      grad = Tensor.make(out_grad._tensor._storage, out_grad.shape, backend=out_grad.backend)
+      # ToolGrammar: explicit copy, the kernel writes in place (storage is no longer copied by make)
+      grad = Tensor.make(out_grad._tensor._storage.copy(), out_grad.shape, backend=out_grad.backend)
       if not soft_inp._tensor.is_contiguous():
         soft_inp = soft_inp.contiguous()
       width = soft_inp.shape[-1]

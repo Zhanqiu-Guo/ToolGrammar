@@ -24,6 +24,10 @@ from typing import FrozenSet, Iterable, Optional, Tuple
 from .ir import CharClass, Grammar, Lit, Ref
 
 ACCEPT = ("ACCEPT",)
+# Stage 2: a frame whose caller is unknown has parent CONTEXT. Completing it yields the
+# marker CTX ("ran off the end of the rule; validity now depends on the stack below").
+CONTEXT = ("CONTEXT",)
+CTX = ("CTX",)
 State = FrozenSet[tuple]
 
 # lead byte -> (continuation bytes still needed, allowed range of the *next* byte, code-point bits)
@@ -52,6 +56,9 @@ class Parser:
             if parent is None:
                 out.add(ACCEPT)
                 return
+            if parent is CONTEXT:
+                out.add(CTX)
+                return
             rule, alt, pos, _, parent = parent
             pos += 1
         el = seq[pos]
@@ -79,7 +86,7 @@ class Parser:
         seen: set = set()
         seqs = self.seqs
         for c in state:
-            if c is ACCEPT:
+            if c is ACCEPT or c is CTX:
                 continue
             rule, alt, pos, sub, parent = c
             el = seqs[rule][alt][pos]

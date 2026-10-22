@@ -277,6 +277,10 @@ class Tensor:
 
     def contiguous(self) -> Tensor:
         "Return a contiguous tensor with the same data"
+        # ToolGrammar: no-op when already contiguous (as in PyTorch). hw4 always ran a copy
+        # kernel, e.g. a full 154 MB GPU round trip of lm_head's weight in every matmul.
+        if self._tensor.is_contiguous():
+            return self
         return Copy.apply(self)
 
     def __repr__(self) -> str:

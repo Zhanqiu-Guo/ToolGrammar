@@ -116,3 +116,64 @@ class Grammar:
             rhs = " | ".join(" ".join(el(e) for e in alt) or '""' for alt in alts)
             lines.append(f"{'*' if i == self.root else ''}{self.names[i]} ::= {rhs}")
         return "\n".join(lines)
+
+
+def first_follow(g: Grammar):
+    """Byte-level FIRST / FOLLOW sets and nullability for every rule.
+
+    FIRST of a ``CharClass`` holds its ASCII members plus every UTF-8 lead byte
+    (C2-F4) if it can match a non-ASCII code point. FOLLOW(r) over-approximates
+    the bytes that can come right after r completes in any real stack (the root
+    has an empty FOLLOW; end of input is handled by stop tokens). Used by the
+    Stage 2 context expansion.
+    """
+    n = len(g.rules)
+    nullable = [False] * n
+    first = [set() for _ in range(n)]
+
+    def el_first(e):
+        if isinstance(e, Lit):
+            return {e.data[0]}, False
+        if isinstance(e, Ref):
+            return first[e.rule], nullable[e.rule]
+        s = {b for b in range(0x80) if e.contains(b)}
+        if e.allows_non_ascii:
+            s |= set(range(0xC2, 0xF5))
+        return s, False
+
+    def seq_first(seq):
+        out = set()
+        for e in seq:
+            f, null = el_first(e)
+            out |= f
+            if not null:
+                return out, False
+        return out, True
+
+    changed = True
+    while changed:
+        changed = False
+        for r, alts in enumerate(g.rules):
+            for alt in alts:
+                f, null = seq_first(alt)
+                if not f <= first[r]:
+                    first[r] |= f
+                    changed = True
+                if null and not nullable[r]:
+                    nullable[r] = changed = True
+
+    follow = [set() for _ in range(n)]
+    changed = True
+    while changed:
+        changed = False
+        for r, alts in enumerate(g.rules):
+            for alt in alts:
+                for i, e in enumerate(alt):
+                    if not isinstance(e, Ref):
+                        continue
+                    f, null = seq_first(alt[i + 1:])
+                    add = f | (follow[r] if null else set())
+                    if not add <= follow[e.rule]:
+                        follow[e.rule] |= add
+                        changed = True
+    return first, follow, nullable

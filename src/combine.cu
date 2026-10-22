@@ -1,4 +1,5 @@
 #include <cuda_runtime.h>
+#include "includes/device_pool.h"  // ToolGrammar: pooled allocations + resident weights
 #include <assert.h>
 #include <iostream>
 #include <sstream>
@@ -295,6 +296,10 @@ __global__ void zipKernel(
 
 
 extern "C" {
+// ToolGrammar: keep a host array (e.g. a weight) resident on the device.
+int RegisterPersistent(const float* host, long n) { return registerPersistentImpl(host, n * sizeof(float)); }
+void UnregisterPersistent(const float* host) { unregisterPersistentImpl(host); }
+
 
 void MatrixMultiply(
     float* out,
@@ -312,22 +317,20 @@ void MatrixMultiply(
 
     // Allocate device memory
     float *d_out, *d_a, *d_b;
-    cudaMalloc(&d_a, batch * m * n * sizeof(float));
-    cudaMalloc(&d_b, batch * n * p * sizeof(float));
-    cudaMalloc(&d_out, batch * m * p * sizeof(float));
+    poolMalloc(&d_out, batch * m * p * sizeof(float));
 
     int *d_out_shape, *d_out_strides, *d_a_shape, *d_a_strides, *d_b_shape, *d_b_strides;
-    cudaMalloc(&d_out_shape, 3 * sizeof(int));
-    cudaMalloc(&d_out_strides, 3 * sizeof(int));
-    cudaMalloc(&d_a_shape, 3 * sizeof(int));
-    cudaMalloc(&d_a_strides, 3 * sizeof(int));
-    cudaMalloc(&d_b_shape, 3 * sizeof(int));
-    cudaMalloc(&d_b_strides, 3 * sizeof(int));
+    poolMalloc(&d_out_shape, 3 * sizeof(int));
+    poolMalloc(&d_out_strides, 3 * sizeof(int));
+    poolMalloc(&d_a_shape, 3 * sizeof(int));
+    poolMalloc(&d_a_strides, 3 * sizeof(int));
+    poolMalloc(&d_b_shape, 3 * sizeof(int));
+    poolMalloc(&d_b_strides, 3 * sizeof(int));
 
 
     // Copy data to the device
-    cudaMemcpy(d_a, a_storage, batch * m * n * sizeof(float), cudaMemcpyHostToDevice);
-    cudaMemcpy(d_b, b_storage, batch * n * p * sizeof(float), cudaMemcpyHostToDevice);
+    uploadInput(&d_a, a_storage, batch * m * n * sizeof(float));
+    uploadInput(&d_b, b_storage, batch * n * p * sizeof(float));
     cudaMemcpy(d_out_shape, out_shape, 3 * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_out_strides, out_strides, 3 * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_a_shape, a_shape, 3 * sizeof(int), cudaMemcpyHostToDevice);
@@ -355,15 +358,15 @@ void MatrixMultiply(
     }
 
     // Free memory on device
-    cudaFree(d_a);
-    cudaFree(d_b);
-    cudaFree(d_out);
-    cudaFree(d_out_shape);
-    cudaFree(d_out_strides);
-    cudaFree(d_a_shape);
-    cudaFree(d_a_strides);
-    cudaFree(d_b_shape);
-    cudaFree(d_b_strides);
+    poolFree(d_a);
+    poolFree(d_b);
+    poolFree(d_out);
+    poolFree(d_out_shape);
+    poolFree(d_out_strides);
+    poolFree(d_a_shape);
+    poolFree(d_a_strides);
+    poolFree(d_b_shape);
+    poolFree(d_b_strides);
 }
 
 void tensorMap(
@@ -380,16 +383,15 @@ void tensorMap(
 ) {
 
     float *d_out, *d_in;
-    cudaMalloc(&d_out, out_size * sizeof(float));
-    cudaMalloc(&d_in, in_size * sizeof(float));
+    poolMalloc(&d_out, out_size * sizeof(float));
 
     int *d_out_shape, *d_out_strides, *d_in_shape, *d_in_strides;
-    cudaMalloc(&d_out_shape, shape_size * sizeof(int));
-    cudaMalloc(&d_out_strides, shape_size * sizeof(int));
-    cudaMalloc(&d_in_shape, shape_size * sizeof(int));
-    cudaMalloc(&d_in_strides, shape_size * sizeof(int));
+    poolMalloc(&d_out_shape, shape_size * sizeof(int));
+    poolMalloc(&d_out_strides, shape_size * sizeof(int));
+    poolMalloc(&d_in_shape, shape_size * sizeof(int));
+    poolMalloc(&d_in_strides, shape_size * sizeof(int));
 
-    cudaMemcpy(d_in, in_storage, in_size * sizeof(float), cudaMemcpyHostToDevice);
+    uploadInput(&d_in, in_storage, in_size * sizeof(float));
     cudaMemcpy(d_out_shape, out_shape, shape_size * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_out_strides, out_strides, shape_size * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_in_shape, in_shape, shape_size * sizeof(int), cudaMemcpyHostToDevice);
@@ -415,12 +417,12 @@ void tensorMap(
     }
 
     // Free memory on device
-    cudaFree(d_in);
-    cudaFree(d_out);
-    cudaFree(d_out_shape);
-    cudaFree(d_out_strides);
-    cudaFree(d_in_shape);
-    cudaFree(d_in_strides);
+    poolFree(d_in);
+    poolFree(d_out);
+    poolFree(d_out_shape);
+    poolFree(d_out_strides);
+    poolFree(d_in_shape);
+    poolFree(d_in_strides);
 }
 
 
@@ -445,21 +447,19 @@ void tensorZip(
 
     // Allocate device memory
     float *d_out, *d_a, *d_b;
-    cudaMalloc((void **)&d_a, a_size * sizeof(float));
-    cudaMalloc(&d_b, b_size * sizeof(float));
-    cudaMalloc(&d_out, out_size * sizeof(float));
+    poolMalloc(&d_out, out_size * sizeof(float));
 
     int *d_out_shape, *d_out_strides, *d_a_shape, *d_a_strides, *d_b_shape, *d_b_strides;
-    cudaMalloc(&d_out_shape, out_shape_size * sizeof(int));
-    cudaMalloc(&d_out_strides, out_shape_size * sizeof(int));
-    cudaMalloc(&d_a_shape, a_shape_size * sizeof(int));
-    cudaMalloc(&d_a_strides, a_shape_size * sizeof(int));
-    cudaMalloc(&d_b_shape, b_shape_size * sizeof(int));
-    cudaMalloc(&d_b_strides, b_shape_size * sizeof(int));
+    poolMalloc(&d_out_shape, out_shape_size * sizeof(int));
+    poolMalloc(&d_out_strides, out_shape_size * sizeof(int));
+    poolMalloc(&d_a_shape, a_shape_size * sizeof(int));
+    poolMalloc(&d_a_strides, a_shape_size * sizeof(int));
+    poolMalloc(&d_b_shape, b_shape_size * sizeof(int));
+    poolMalloc(&d_b_strides, b_shape_size * sizeof(int));
 
     // Copy data to the device
-    cudaMemcpy(d_a, a_storage, a_size * sizeof(float), cudaMemcpyHostToDevice);
-    cudaMemcpy(d_b, b_storage, b_size * sizeof(float), cudaMemcpyHostToDevice);
+    uploadInput(&d_a, a_storage, a_size * sizeof(float));
+    uploadInput(&d_b, b_storage, b_size * sizeof(float));
     cudaMemcpy(d_out_shape, out_shape, out_shape_size * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_out_strides, out_strides, out_shape_size * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_a_shape, a_shape, a_shape_size * sizeof(int), cudaMemcpyHostToDevice);
@@ -491,15 +491,15 @@ void tensorZip(
     }
 
     // Free memory on device
-    cudaFree(d_a);
-    cudaFree(d_b);
-    cudaFree(d_out);
-    cudaFree(d_out_shape);
-    cudaFree(d_out_strides);
-    cudaFree(d_a_shape);
-    cudaFree(d_a_strides);
-    cudaFree(d_b_shape);
-    cudaFree(d_b_strides);
+    poolFree(d_a);
+    poolFree(d_b);
+    poolFree(d_out);
+    poolFree(d_out_shape);
+    poolFree(d_out_strides);
+    poolFree(d_a_shape);
+    poolFree(d_a_strides);
+    poolFree(d_b_shape);
+    poolFree(d_b_strides);
 }
 
 
@@ -519,16 +519,15 @@ void tensorReduce(
 ) {
     int a_size = out_size * a_shape[reduce_dim];
     float *d_out, *d_a;
-    cudaMalloc(&d_out, out_size * sizeof(float));
-    cudaMalloc(&d_a, a_size * sizeof(float));
+    poolMalloc(&d_out, out_size * sizeof(float));
 
     int *d_out_shape, *d_out_strides, *d_a_shape, *d_a_strides;
-    cudaMalloc(&d_out_shape, shape_size * sizeof(int));
-    cudaMalloc(&d_out_strides, shape_size * sizeof(int));
-    cudaMalloc(&d_a_shape, shape_size * sizeof(int));
-    cudaMalloc(&d_a_strides, shape_size * sizeof(int));
+    poolMalloc(&d_out_shape, shape_size * sizeof(int));
+    poolMalloc(&d_out_strides, shape_size * sizeof(int));
+    poolMalloc(&d_a_shape, shape_size * sizeof(int));
+    poolMalloc(&d_a_strides, shape_size * sizeof(int));
 
-    cudaMemcpy(d_a, a_storage, a_size * sizeof(float), cudaMemcpyHostToDevice);
+    uploadInput(&d_a, a_storage, a_size * sizeof(float));
     cudaMemcpy(d_out_shape, out_shape, shape_size * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_out_strides, out_strides, shape_size * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_a_shape, a_shape, shape_size * sizeof(int), cudaMemcpyHostToDevice);
@@ -555,12 +554,12 @@ void tensorReduce(
       exit(EXIT_FAILURE);
     }
 
-    cudaFree(d_a);
-    cudaFree(d_out);
-    cudaFree(d_out_shape);
-    cudaFree(d_out_strides);
-    cudaFree(d_a_shape);
-    cudaFree(d_a_strides);
+    poolFree(d_a);
+    poolFree(d_out);
+    poolFree(d_out_shape);
+    poolFree(d_out_strides);
+    poolFree(d_a_shape);
+    poolFree(d_a_strides);
 }
 
 }
