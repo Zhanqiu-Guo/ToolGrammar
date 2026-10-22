@@ -41,7 +41,7 @@ Decode step after the fix: 144 ms in the end-to-end loop, 178 ms in `profile_ste
 1. **The constraint is necessary.** Unconstrained GPT-2 produced 0 valid calls
    in 28 requests and always ran to the token limit. Constrained decoding is valid
    whenever it terminates, and it stops as soon as the call is complete, so it
-   generates **~2.4× fewer tokens per request**.
+   generates **2.1–2.4× fewer tokens per request**.
 2. **Naive matching halves throughput** (6.9 → 3.0 tok/s): its 177 ms mask per
    step exceeds the model's 144 ms forward pass.
 3. **The adaptive cache makes grammar overhead negligible** (0.1–0.2 % of a
