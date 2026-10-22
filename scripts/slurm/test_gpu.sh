@@ -9,4 +9,5 @@ cd "${SLURM_SUBMIT_DIR:-.}"
 source scripts/slurm/env.sh
 nvidia-smi -L
 ./compile_cuda.sh
+./compile_core.sh
 python -m pytest -v -m "gpu or not gpu" tests

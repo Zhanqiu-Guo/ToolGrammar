@@ -60,7 +60,10 @@ def test_engine_matches_xgrammar(engine_name, toolset, tokenizer, reference):
     if tk_name == "llama3" and toolset not in ("demo", "edge"):
         pytest.skip("Llama-3: demo + edge tool sets only (keeps the suite fast)")
     tools = TOOLSETS[toolset]()
-    engine = get_engine(engine_name, info)
+    try:
+        engine = get_engine(engine_name, info)
+    except ImportError as e:                      # C++ core not built
+        pytest.skip(str(e))
     try:
         compiled = engine.compile_tool_calls(tools)
         engine.matcher(compiled)

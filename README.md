@@ -24,11 +24,11 @@ compilation) on top of a MiniTorch GPT-2. We compare against the
 | **Stage 1** JSON-Schema compiler + naive matcher (`naive`) | ✅ done, bit-identical to XGrammar (`tests/test_engine_conformance.py`, `tests/test_json_schema.py`) |
 | **Stage 2** adaptive token-mask cache + context expansion (`cached`) | ✅ done, bit-identical ([results](results/2026-10-21_stage2_cached/README.md)) |
 | **Stage 3** cross-schema/request sharing, per-tool JIT, TagDispatch (`toolgrammar`) | ✅ done, bit-identical in JSON and tag mode ([results](results/2026-10-21_stage3_toolgrammar/README.md)) |
-| C++ port of the hot paths (classification, context-dependent re-check, bitmask merge) | ⬜ next |
+| C++ core (`cached_cpp`, `toolgrammar_cpp`): parser, classification, mask store, matcher | ✅ done, bit-identical to Python and XGrammar ([results](results/2026-10-21_cpp_port/README.md)) |
 | MiniTorch inference performance (memory pool, resident weights) | ✅ decode step 1,509 → 171 ms ([details](docs/CHANGES.md#4-minitorch-inference-performance-decode-step-1509-ms--171-ms-on-a-v100)) |
 
 Stages 1–3 (`naive`, `cached`, `toolgrammar`) are implemented and bit-identical to
-XGrammar. Next: C++ port of the hot paths. Every change relative to hw4 is listed in
+XGrammar, in Python (reference) and C++ (`*_cpp` engines). Every change relative to hw4 is listed in
 [docs/CHANGES.md](docs/CHANGES.md).
 
 ---
@@ -42,12 +42,14 @@ toolgrammar/
 │   └── ...                    #   (training-only pieces removed, see "Changes from hw4")
 ├── src/                       # CUDA sources: combine.cu, softmax_kernel.cu, layernorm_kernel.cu
 ├── compile_cuda.sh            # builds minitorch/cuda_kernels/*.so (run on a GPU node)
+├── compile_core.sh            # builds the ToolGrammar C++ core toolgrammar/_core*.so (any node)
 │
 ├── toolgrammar/
 │   ├── model/
 │   │   ├── gpt2.py            # inference-only GPT-2 on MiniTorch (KV cache, last-position lm_head)
 │   │   ├── weights.py         # HF safetensors -> MiniTorch; make_backend("cpu"|"cuda")
 │   │   └── hf_reference.py    # PyTorch/HF GPT-2, same interface (parity checks, XGrammar baseline)
+│   ├── csrc/core.cpp          # C++ core: parser, trie classification, mask store, matcher (pybind11)
 │   ├── grammar/
 │   │   ├── base.py            # GrammarEngine / GrammarMatcher interfaces  <- all engines implement
 │   │   ├── bitmask.py         # packed int32 token bitmask (XGrammar-compatible layout)
@@ -60,7 +62,8 @@ toolgrammar/
 │   │   ├── vocab_trie.py      # [Stage 2] byte trie of the vocabulary (DFS-numbered subtrees)
 │   │   ├── cached.py          # [Stage 2] adaptive token-mask cache + context expansion
 │   │   ├── structural_tag.py  # [Stage 3] free text + <function=NAME>{...}</function> (TagDispatch)
-│   │   └── dispatch.py        # [Stage 3] ToolGrammarEngine: shared store, whole-grammar LRU, per-tool JIT
+│   │   ├── dispatch.py        # [Stage 3] ToolGrammarEngine: shared store, whole-grammar LRU, per-tool JIT
+│   │   └── cpp.py             # C++-backed engines cached_cpp / toolgrammar_cpp (grammar sync, matcher)
 │   ├── decoding/
 │   │   ├── generate.py        # decode loop: forward -> fill mask -> apply -> sample -> accept (timed)
 │   │   └── sampling.py        # greedy / temperature / top-k
@@ -168,6 +171,7 @@ GPU node (V100):
 interact -p GPU-shared --gres=gpu:v100-32:1 -t 1:00:00
 source scripts/slurm/env.sh                       # module load cuda/12.4.0 + venv
 ./compile_cuda.sh                                 # builds minitorch/cuda_kernels/*.so
+./compile_core.sh                                 # builds the C++ grammar core (needs pybind11)
 ```
 
 Weights (`gpt2`), tokenizers (`gpt2`, `NousResearch/Meta-Llama-3-8B-Instruct`,

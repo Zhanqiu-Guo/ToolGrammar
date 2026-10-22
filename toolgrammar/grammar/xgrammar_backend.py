@@ -21,11 +21,17 @@ class XGrammarMatcher(GrammarMatcher):
         self._m = matcher
         self._torch = torch
         self.vocab_size = vocab_size
+        self._view = (None, None)
 
     def fill_next_token_bitmask(self, bitmask: np.ndarray) -> None:
-        # torch.from_numpy shares memory, so XGrammar writes straight into ``bitmask``.
-        t = self._torch.from_numpy(bitmask)
-        self._m.fill_next_token_bitmask(t if t.dim() == 2 else t.unsqueeze(0))
+        # torch.from_numpy shares memory, so XGrammar writes straight into ``bitmask``. The torch
+        # view is cached per array so benchmarks do not charge the wrapping to XGrammar.
+        arr, t = self._view
+        if arr is not bitmask:
+            t = self._torch.from_numpy(bitmask)
+            t = t if t.dim() == 2 else t.unsqueeze(0)
+            self._view = (bitmask, t)
+        self._m.fill_next_token_bitmask(t)
 
     def accept_token(self, token_id: int) -> bool:
         return self._m.accept_token(int(token_id))

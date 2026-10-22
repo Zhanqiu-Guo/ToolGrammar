@@ -7,3 +7,4 @@ __pycache__/
 minitorch/cuda_kernels/*.so
 logs/
 *.out
+toolgrammar/_core*.so

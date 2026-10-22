@@ -10,6 +10,7 @@ cd "${SLURM_SUBMIT_DIR:-.}"
 source scripts/slurm/env.sh
 nvidia-smi -L
 ./compile_cuda.sh
+./compile_core.sh
 python scripts/profile_step.py --device cuda
 python scripts/profile_step.py --device cuda --no-fused | grep -E "decode step|lm_head|fc_in|q_proj"
 python -m pytest -q -p no:cacheprovider tests/test_gpt2.py tests/minitorch

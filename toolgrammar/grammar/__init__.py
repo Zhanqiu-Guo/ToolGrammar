@@ -10,6 +10,10 @@ ENGINES = {
     "cached_noexp": "toolgrammar.grammar.cached:NoExpansionCachedEngine", # Stage 2 ablation: no context expansion
     "toolgrammar": "toolgrammar.grammar.dispatch:ToolGrammarEngine",      # config (4), Stage 3
     "toolgrammar_eager": "toolgrammar.grammar.dispatch:EagerToolGrammarEngine",  # Stage 3 ablation: no JIT
+    # C++ core (./compile_core.sh); same algorithms, Python engines are the reference
+    "cached_cpp": "toolgrammar.grammar.cpp:CppCachedEngine",
+    "toolgrammar_cpp": "toolgrammar.grammar.cpp:CppToolGrammarEngine",
+    "toolgrammar_cpp_eager": "toolgrammar.grammar.cpp:CppEagerToolGrammarEngine",
 }
 
 

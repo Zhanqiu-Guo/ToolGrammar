@@ -152,3 +152,34 @@ against `compile_json_schema`, tag mode against `compile_structural_tag`
 | [new] | `tests/test_dispatch.py` | shared-engine sequences vs XGrammar (both whitespace modes), reuse across requests, JIT warms only the selected tool, widened FOLLOW ⊇ exact, jit = eager = lazy masks, tag mode vs XGrammar (GPT-2 / Llama-3), free-text semantics | |
 | [mod] | `tests/test_json_schema.py` | fuzzing in both whitespace modes; root is now content-addressed | |
 | [new] | `results/2026-10-21_stage3_toolgrammar/` | request-stream compile benchmark (GPT-2 full grid, Llama-3 subset), tag- and JSON-mode mask latency | |
+
+## 7. C++ core (port of the hot paths)
+
+Same algorithms as the Python engines, which stay the reference. Masks are
+bit-identical to the Python engines and to XGrammar (`tests/test_cpp.py`, plus the
+`*_cpp` cases in `test_engine_conformance.py` / `test_dispatch.py`). Grammar
+compilation (JSON Schema → IR), FIRST/FOLLOW, content addressing, FOLLOW widening
+and tool maps stay in Python.
+
+| | File | Change | Why |
+|---|---|---|---|
+| [new] | `toolgrammar/csrc/core.cpp` | pybind11 module `toolgrammar._core`: `Vocab` (token bytes + DFS-numbered byte trie), `Store` (grammar synced from the IR; interned frames and states, so a parser state is an int id; `step()` / `expand()` / UTF-8 / `Repeat` / `Dispatch` as in `parser.py`; trie classification with a per-classification step memo; entries keyed by (position, FOLLOW id)), `View` (per-grammar root, FOLLOW ids, per-tool JIT), `Matcher` (fills the packed int32 bitmask in place: word-level OR of cached sets, re-check of context-dependent tokens, rollback) | Python mask merging and per-byte parsing dominated latency |
+| [new] | `toolgrammar/grammar/cpp.py` | `GrammarSync` (pushes new or redefined IR rules to the C++ store), element encoding, `CppMatcher`, engines `cached_cpp` (Stage 2 semantics), `toolgrammar_cpp` / `toolgrammar_cpp_eager` (Stage 3 semantics) | |
+| [mod] | `toolgrammar/grammar/dispatch.py` | compile logic split: `_finish()` hook (build cache view + precompute) and `_envelope_rules()` | shared by the Python and C++ Stage 3 engines |
+| [mod] | `toolgrammar/grammar/__init__.py` | registers `cached_cpp`, `toolgrammar_cpp`, `toolgrammar_cpp_eager` | |
+| [mod] | `toolgrammar/grammar/xgrammar_backend.py` | the torch view of the bitmask is cached per array | benchmarks no longer charge `torch.from_numpy` to XGrammar |
+| [new] | `compile_core.sh` | builds `toolgrammar/_core*.so` with g++ + pybind11 (CPU, any node) | |
+| [mod] | `scripts/slurm/{test_gpu,bench,perf_check}.sh` | also build the C++ core; `bench.sh` takes `ENGINES` / `BFCL_ENGINES` | |
+| [new] | `tests/test_cpp.py` | C++ == Python on JSON and tag traces (Stage 2 + Stage 3 sequences), whitespace mode vs XGrammar, matcher state (invalid token, termination, rollback, reset), store sharing | |
+| [mod] | `tests/test_engine_conformance.py`, `tests/test_dispatch.py` | include C++ engines; skip if the core is not built | |
+| [mod] | `requirements.txt` | `pybind11` | |
+| [mod] | `toolgrammar/csrc/core.cpp` | fix: per-tool JIT warms a tool only on a cache miss | it warmed every tool on the first mask, because all tools' envelope configurations are alive at `{"name": "`; regression test `test_cpp_jit_warms_only_selected_tool` |
+| [new] | `results/2026-10-21_cpp_port/` | C++ vs Python vs XGrammar: mask latency (JSON + tags), request stream, end to end (all configurations) | |
+
+## 8. Mid-term report
+
+| | File | What |
+|---|---|---|
+| [new] | `reports/midterm/main.tex`, `main.pdf` | mid-term report in the proposal's MLSys 2024 template (`mlsys2024.sty`, `[accepted]`, course notice) |
+| [new] | `reports/midterm/reference.bib` | the proposal's bibliography plus Outlines |
+| [new] | `reports/midterm/build.sh` | pdflatex + bibtex build (TeX Live 2018 on PSC lacks `forloop.sty`; put it on `TEXINPUTS`) |

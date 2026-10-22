@@ -1,0 +1,27 @@
+decode step: 170.6 ms
+         358696 function calls (355501 primitive calls) in 0.512 seconds
+
+   Ordered by: internal time
+   List reduced from 140 to 15 due to restriction <15>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      291    0.151    0.001    0.277    0.001 /jet/home/zguo15/11868/toolgrammar/minitorch/cuda_kernel_ops.py:317(matrix_multiply)
+      576    0.060    0.000    0.121    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/cuda_kernel_ops.py:125(ret)
+     9405    0.020    0.000    0.027    0.000 /jet/home/zguo15/11868/llmsys_hw3/.venv/lib/python3.12/site-packages/numpy/ctypeslib/_ctypeslib.py:187(from_param)
+     9030    0.016    0.000    0.025    0.000 /jet/home/zguo15/11868/llmsys_hw3/.venv/lib/python3.12/site-packages/numpy/ctypeslib/_ctypeslib.py:238(ndpointer)
+      180    0.014    0.000    0.029    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/cuda_kernel_ops.py:84(ret)
+     4104    0.014    0.000    0.049    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor_data.py:158(__init__)
+     9405    0.013    0.000    0.013    0.000 /jet/home/zguo15/.conda/envs/llmsys/lib/python3.12/ctypes/__init__.py:517(cast)
+     3768    0.013    0.000    0.025    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor_data.py:209(index)
+    17229    0.013    0.000    0.013    0.000 {built-in method numpy.array}
+     2118    0.012    0.000    0.012    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor_data.py:191(is_contiguous)
+2391/1410    0.011    0.000    0.474    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor_functions.py:46(apply)
+     9813    0.009    0.000    0.009    0.000 {method 'astype' of 'numpy.ndarray' objects}
+    11172    0.007    0.000    0.009    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor.py:84(__init__)
+       36    0.007    0.000    0.007    0.000 /jet/home/zguo15/11868/toolgrammar/toolgrammar/model/gpt2.py:74(append)
+    59655    0.007    0.000    0.007    0.000 {built-in method builtins.isinstance}
+
+
+lm_head (768x50257): 4.9 ms
+fc_in   (768x3072):  0.9 ms
+q_proj  (768x768):   0.7 ms

@@ -133,11 +133,7 @@ class ToolGrammarEngine(GrammarEngine):
         t = time.perf_counter()
         schema = json.loads(schema) if isinstance(schema, str) else schema
         root = self._compiler().compile_root(schema)
-        parser = Parser(self.grammar, root)
-        cache = SharedMaskCache(parser, self.store, self.context_expansion, policy=self.policy)
-        if self.policy != "lazy":
-            cache.precompute()
-        return self._done(parser, cache, t)
+        return self._finish(root, {}, [], t)
 
     def _cached(self, key: str) -> Optional[CompiledGrammar]:
         hit = self.grammar_cache.get(key)
@@ -182,14 +178,7 @@ class ToolGrammarEngine(GrammarEngine):
                 if r not in args_set:
                     tool_of_rule[r] = k
             tool_rules.append(args)
-        parser = Parser(self.grammar, root)
-        cache = SharedMaskCache(parser, self.store, self.context_expansion, tool_of_rule, tool_rules, self.policy)
-        if self.policy == "eager":
-            cache.precompute()
-        elif self.policy == "jit":
-            in_args = set().union(*map(set, tool_rules)) if tool_rules else set()
-            cache.precompute([r for r in cache.rules if r not in in_args])
-        return self._remember(key, self._done(parser, cache, t))
+        return self._remember(key, self._finish(root, tool_of_rule, tool_rules, t))
 
     def compile_tool_tags(self, tools: List[Dict[str, Any]]) -> CompiledGrammar:
         from .structural_tag import build_tag_grammar
@@ -202,14 +191,21 @@ class ToolGrammarEngine(GrammarEngine):
         root, tag_rules, args_roots = build_tag_grammar(self.grammar, tools)
         tool_rules = [reachable(self.grammar, a) for a in args_roots]
         tool_of_rule = {r: k for k, r in enumerate(tag_rules)}
+        return self._remember(key, self._finish(root, tool_of_rule, tool_rules, t))
+
+    def _envelope_rules(self, rules: List[int], tool_rules: List[List[int]]) -> List[int]:
+        in_args = set().union(*map(set, tool_rules)) if tool_rules else set()
+        return [r for r in rules if r not in in_args]
+
+    def _finish(self, root: int, tool_of_rule: Dict[int, int], tool_rules: List[List[int]], t0) -> CompiledGrammar:
+        """Build this grammar's cache view and precompute per policy (overridden by the C++ engine)."""
         parser = Parser(self.grammar, root)
         cache = SharedMaskCache(parser, self.store, self.context_expansion, tool_of_rule, tool_rules, self.policy)
-        if self.policy == "eager":
+        if self.policy == "eager" or (self.policy == "jit" and not tool_rules):
             cache.precompute()
         elif self.policy == "jit":
-            in_args = set().union(*map(set, tool_rules)) if tool_rules else set()
-            cache.precompute([r for r in cache.rules if r not in in_args])
-        return self._remember(key, self._done(parser, cache, t))
+            cache.precompute(self._envelope_rules(cache.rules, tool_rules))
+        return self._done(parser, cache, t0)
 
     def _done(self, parser, cache, t0) -> CompiledGrammar:
         self._last = cache

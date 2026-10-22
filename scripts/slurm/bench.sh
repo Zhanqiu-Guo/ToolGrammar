@@ -10,8 +10,11 @@ cd "${SLURM_SUBMIT_DIR:-.}"
 source scripts/slurm/env.sh
 nvidia-smi -L
 ./compile_cuda.sh
+./compile_core.sh
 OUT="${OUT:-results/latest}"
 mkdir -p "$OUT"
 python scripts/profile_step.py --device cuda > "$OUT/profile_step_cuda_fused.txt"
-python scripts/bench_e2e.py --engines none xgrammar cached naive --tools demo --n 8 --out "$OUT/e2e.jsonl"
-python scripts/bench_e2e.py --engines none xgrammar cached --tools bfcl:multiple --bfcl-queries --n 20 --out "$OUT/e2e.jsonl"
+ENGINES="${ENGINES:-none xgrammar cached naive}"
+BFCL_ENGINES="${BFCL_ENGINES:-none xgrammar cached}"
+python scripts/bench_e2e.py --engines $ENGINES --tools demo --n 8 --out "$OUT/e2e.jsonl"
+python scripts/bench_e2e.py --engines $BFCL_ENGINES --tools bfcl:multiple --bfcl-queries --n 20 --out "$OUT/e2e.jsonl"

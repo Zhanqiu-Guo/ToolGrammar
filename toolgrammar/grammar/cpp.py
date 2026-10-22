@@ -1,0 +1,219 @@
+"""Engines backed by the C++ core (``toolgrammar/csrc/core.cpp``; build with ``./compile_core.sh``).
+
+The C++ core is a port of the Python hot paths: byte-level parser, Stage 2 trie
+classification + token-mask store, and the matcher. Grammar compilation (JSON
+Schema -> IR), FIRST/FOLLOW, and Stage 3 bookkeeping (content addressing,
+widening, tool maps) stay in Python and are shared with the reference engines.
+The Python engines remain the reference: tests require bit-identical masks
+from both implementations and from XGrammar.
+
+* ``cached_cpp``      - Stage 2 semantics (private store per compiled grammar)
+* ``toolgrammar_cpp`` - Stage 3 semantics (engine-wide store, whole-grammar LRU, per-tool JIT)
+"""
+from __future__ import annotations
+
+import time
+from typing import Any, Dict, List
+
+import numpy as np
+
+from .base import CompiledGrammar, GrammarEngine, GrammarMatcher
+from .bitmask import bitmask_size, bitmask_to_bool
+from .cached import CachedEngine
+from .dispatch import JSON_VALUE_FOLLOW, ToolGrammarEngine
+from .ir import CharClass, Dispatch, Grammar, Lit, Ref, Repeat, first_follow, reachable
+from .tokenizer_info import TokenizerInfo
+
+
+def _core():
+    try:
+        from toolgrammar import _core
+    except ImportError as e:  # pragma: no cover
+        raise ImportError("C++ core not built: run ./compile_core.sh") from e
+    return _core
+
+
+_VOCABS: Dict[int, Any] = {}
+
+
+def get_vocab(info: TokenizerInfo):
+    """One C++ Vocab (bytes + trie) per tokenizer."""
+    key = id(info)
+    if key not in _VOCABS:
+        excluded = sorted(set(info.special_token_ids))
+        _VOCABS[key] = _core().Vocab(list(info.decoded_vocab), excluded, list(info.stop_token_ids))
+    return _VOCABS[key]
+
+
+def encode_element(e) -> tuple:
+    if isinstance(e, Lit):
+        return ("L", e.data)
+    if isinstance(e, Ref):
+        return ("R", e.rule)
+    if isinstance(e, Repeat):
+        return ("P", e.cls.negated, [tuple(r) for r in e.cls.ranges], False)
+    if isinstance(e, Dispatch):
+        ac = e.automaton
+        return ("D", ac.delta, ac.final, list(e.targets))
+    if isinstance(e, CharClass):
+        return ("C", e.negated, [tuple(r) for r in e.ranges], e.allows_non_ascii)
+    raise TypeError(e)
+
+
+class GrammarSync:
+    """Pushes new / redefined rules of a Python ``Grammar`` into a C++ ``Store``."""
+
+    def __init__(self, grammar: Grammar, store):
+        self.g = grammar
+        self.store = store
+        self.synced: Dict[int, object] = {}    # rule id -> the Python alternatives list last pushed
+
+    def sync(self) -> int:
+        n = 0
+        for rid, alts in enumerate(self.g.rules):
+            if self.synced.get(rid) is not alts:
+                self.store.set_rule(rid, [[encode_element(e) for e in alt] for alt in alts])
+                self.synced[rid] = alts
+                n += 1
+        return n
+
+
+def follow_ids(store, g: Grammar, root: int, rules: List[int], context_expansion: bool, widen: bool) -> List[int]:
+    """FOLLOW id per rule id (-1 = no context expansion / unreachable)."""
+    ids = [-1] * len(g.rules)
+    if not context_expansion:
+        return ids
+    follow = first_follow(g, root)[1]
+    for r in rules:
+        f = frozenset(follow[r])
+        if widen and f <= JSON_VALUE_FOLLOW:
+            f = JSON_VALUE_FOLLOW
+        ids[r] = store.intern_follow(sorted(f))
+    return ids
+
+
+class CppMatcher(GrammarMatcher):
+    def __init__(self, view, vocab_size: int):
+        self._m = _core().Matcher(view)
+        self.vocab_size = vocab_size
+        self._words = bitmask_size(vocab_size)
+
+    def fill_next_token_bitmask(self, bitmask: np.ndarray) -> None:
+        row = bitmask[0] if bitmask.ndim == 2 else bitmask
+        if not (row.flags.c_contiguous and row.dtype == np.int32):
+            raise ValueError("bitmask must be a C-contiguous int32 array")
+        self._m.fill(row)
+
+    def allowed_tokens(self) -> np.ndarray:
+        bm = np.zeros(self._words, dtype=np.int32)
+        self._m.fill(bm)
+        return bitmask_to_bool(bm, self.vocab_size)
+
+    def accept_token(self, token_id: int) -> bool:
+        return self._m.accept(int(token_id))
+
+    def is_terminated(self) -> bool:
+        return self._m.terminated()
+
+    def reset(self) -> None:
+        self._m.reset()
+
+    def rollback(self, num_tokens: int) -> None:
+        self._m.rollback(num_tokens)
+
+    @property
+    def ctx_checked(self) -> int:
+        return self._m.ctx_checked
+
+
+class CppCachedEngine(CachedEngine):
+    """Stage 2 (config 3) on the C++ core: a private store per compiled grammar."""
+
+    name = "cached_cpp"
+
+    def __init__(self, tokenizer_info: TokenizerInfo, precompute: bool = True, context_expansion: bool = True,
+                 any_whitespace: bool = False):
+        GrammarEngine.__init__(self, tokenizer_info)
+        self.any_whitespace = any_whitespace
+        self.precompute = precompute
+        self.context_expansion = context_expansion
+        self.vocab = get_vocab(tokenizer_info)
+        self._last = None
+
+    def _build(self, g: Grammar, root: int, t0) -> CompiledGrammar:
+        core = _core()
+        store = core.Store(self.vocab)
+        GrammarSync(g, store).sync()
+        rules = reachable(g, root)
+        view = core.View(store, root, follow_ids(store, g, root, rules, self.context_expansion, widen=False),
+                         {}, [], False)
+        if self.precompute:
+            view.precompute(rules)
+        self._last = (store, view)
+        return CompiledGrammar(view, time.perf_counter() - t0)
+
+    def compile_json_schema(self, schema) -> CompiledGrammar:
+        t = time.perf_counter()
+        parser = super(CachedEngine, self).compile_json_schema(schema).payload     # NaiveEngine: Python IR
+        return self._build(parser.g, parser.root, t)
+
+    def compile_tool_tags(self, tools) -> CompiledGrammar:
+        t = time.perf_counter()
+        parser = super(CachedEngine, self).compile_tool_tags(tools).payload
+        return self._build(parser.g, parser.root, t)
+
+    def matcher(self, compiled: CompiledGrammar) -> GrammarMatcher:
+        return CppMatcher(compiled.payload, self.vocab_size)
+
+    def stats(self) -> Dict[str, Any]:
+        s = {"trie_nodes": self.vocab.n_nodes}
+        if self._last is not None:
+            s.update(self._last[0].stats())
+            s.update(self._last[1].stats())
+            s["cache_bytes"] = s.get("store_bytes")
+        return s
+
+
+class CppToolGrammarEngine(ToolGrammarEngine):
+    """Stage 3 (config 4) on the C++ core: engine-wide store shared across grammars and requests."""
+
+    name = "toolgrammar_cpp"
+
+    def __init__(self, tokenizer_info: TokenizerInfo, **kw):
+        super().__init__(tokenizer_info, **kw)
+        self.vocab = get_vocab(tokenizer_info)
+        self.cstore = _core().Store(self.vocab)
+        self.sync = GrammarSync(self.grammar, self.cstore)
+        self._last_view = None
+
+    def _finish(self, root: int, tool_of_rule: Dict[int, int], tool_rules: List[List[int]], t0) -> CompiledGrammar:
+        self.sync.sync()
+        rules = reachable(self.grammar, root)
+        fids = follow_ids(self.cstore, self.grammar, root, rules, self.context_expansion, widen=True)
+        view = _core().View(self.cstore, root, fids, {int(k): int(v) for k, v in tool_of_rule.items()},
+                            tool_rules, self.policy == "jit")
+        if self.policy == "eager" or (self.policy == "jit" and not tool_rules):
+            view.precompute(rules)
+        elif self.policy == "jit":
+            view.precompute(self._envelope_rules(rules, tool_rules))
+        self._last_view = view
+        self.compiles += 1
+        return CompiledGrammar(view, time.perf_counter() - t0)
+
+    def matcher(self, compiled: CompiledGrammar) -> GrammarMatcher:
+        return CppMatcher(compiled.payload, self.vocab_size)
+
+    def stats(self) -> Dict[str, Any]:
+        s = {"trie_nodes": self.vocab.n_nodes, "grammar_rules": len(self.grammar.rules),
+             "compiles": self.compiles, "grammar_cache_hits": self.grammar_cache_hits}
+        s.update(self.cstore.stats())
+        if self._last_view is not None:
+            s.update(self._last_view.stats())
+        return s
+
+
+class CppEagerToolGrammarEngine(CppToolGrammarEngine):
+    name = "toolgrammar_cpp_eager"
+
+    def __init__(self, tokenizer_info: TokenizerInfo, **kw):
+        super().__init__(tokenizer_info, policy="eager", **kw)

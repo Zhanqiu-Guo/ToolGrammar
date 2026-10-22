@@ -10,6 +10,9 @@ tokenizers
 huggingface_hub
 safetensors
 
+# C++ core (./compile_core.sh)
+pybind11
+
 # Grammar baseline + validation
 xgrammar==0.2.8
 jsonschema

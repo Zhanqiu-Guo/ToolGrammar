@@ -96,7 +96,7 @@ def test_jit_eager_lazy_same_masks(setup):
 # --- structural tags / TagDispatch -------------------------------------------------
 
 @pytest.mark.parametrize("tk", ["gpt2", "llama3"])
-@pytest.mark.parametrize("engine_name", ["cached", "toolgrammar", "naive"])
+@pytest.mark.parametrize("engine_name", ["cached", "toolgrammar", "naive", "cached_cpp", "toolgrammar_cpp"])
 def test_tags_match_xgrammar(engine_name, tk):
     """Free text + <function=NAME>{args}</function> tags, bit-identical to XGrammar's structural tags."""
     import random
@@ -107,6 +107,8 @@ def test_tags_match_xgrammar(engine_name, tk):
     pytest.importorskip("xgrammar")
     if engine_name == "naive" and tk == "llama3":
         pytest.skip("naive on Llama-3 is too slow for the unit suite")
+    if engine_name.endswith("_cpp"):
+        pytest.importorskip("toolgrammar._core")
     tok = AutoTokenizer.from_pretrained(TOKENIZERS[tk])
     info = TokenizerInfo.from_huggingface(tok)
     tools = load_demo_tools()
