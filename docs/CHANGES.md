@@ -118,3 +118,11 @@ Per-op timings for 1 token, before → after: `lm_head` 339 → 4.9 ms, `fc_in` 
 Remaining cost is mostly fixed per-op overhead (~300 small ops per step: shape/stride
 uploads, result download, synchronization). Next step if needed: keep activations on
 the device across ops.
+
+## 5. End-to-end results after the fix
+
+| | File | What |
+|---|---|---|
+| [mod] | `scripts/slurm/bench.sh` | runs the end-to-end benchmark for all engines (demo + BFCL) and a profile into `$OUT` |
+| [mod] | `scripts/bench_e2e.py` | records `finish_reasons` (`stop` / `length` / `grammar_error`) | two BFCL outputs were invalid only because they hit `--max-new-tokens` |
+| [new] | `results/2026-10-21_e2e_after_minitorch_fix/` | unconstrained / naive / cached / XGrammar end to end on GPT-2 |

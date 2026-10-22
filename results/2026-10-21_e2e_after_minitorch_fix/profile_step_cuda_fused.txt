@@ -1,0 +1,27 @@
+decode step: 177.6 ms
+         358696 function calls (355501 primitive calls) in 0.533 seconds
+
+   Ordered by: internal time
+   List reduced from 140 to 15 due to restriction <15>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      291    0.153    0.001    0.282    0.001 /jet/home/zguo15/11868/toolgrammar/minitorch/cuda_kernel_ops.py:317(matrix_multiply)
+      576    0.063    0.000    0.125    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/cuda_kernel_ops.py:125(ret)
+     9405    0.021    0.000    0.028    0.000 /jet/home/zguo15/11868/llmsys_hw3/.venv/lib/python3.12/site-packages/numpy/ctypeslib/_ctypeslib.py:187(from_param)
+     9030    0.016    0.000    0.025    0.000 /jet/home/zguo15/11868/llmsys_hw3/.venv/lib/python3.12/site-packages/numpy/ctypeslib/_ctypeslib.py:238(ndpointer)
+      180    0.016    0.000    0.030    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/cuda_kernel_ops.py:84(ret)
+     9405    0.014    0.000    0.014    0.000 /jet/home/zguo15/.conda/envs/llmsys/lib/python3.12/ctypes/__init__.py:517(cast)
+     4104    0.014    0.000    0.050    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor_data.py:158(__init__)
+    17229    0.013    0.000    0.013    0.000 {built-in method numpy.array}
+     2118    0.013    0.000    0.013    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor_data.py:191(is_contiguous)
+     3768    0.013    0.000    0.024    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor_data.py:209(index)
+2391/1410    0.011    0.000    0.489    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/tensor_functions.py:46(apply)
+       36    0.010    0.000    0.010    0.000 /jet/home/zguo15/11868/toolgrammar/toolgrammar/model/gpt2.py:74(append)
+     9813    0.009    0.000    0.009    0.000 {method 'astype' of 'numpy.ndarray' objects}
+     1350    0.009    0.000    0.009    0.000 {method 'flatten' of 'numpy.ndarray' objects}
+       75    0.008    0.000    0.020    0.000 /jet/home/zguo15/11868/toolgrammar/minitorch/cuda_kernel_ops.py:445(layernorm_fw)
+
+
+lm_head (768x50257): 5.0 ms
+fc_in   (768x3072):  0.9 ms
+q_proj  (768x768):   0.7 ms

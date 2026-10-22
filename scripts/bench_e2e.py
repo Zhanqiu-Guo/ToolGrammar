@@ -85,6 +85,8 @@ def main():
         row = {
             "engine": name, "model": args.model, "device": args.device, "fused": not args.no_fused,
             "tools": args.tools, "requests": len(res_list), "valid_rate": valid / len(res_list),
+            # outputs cut off by --max-new-tokens are invalid JSON even when constrained
+            "finish_reasons": {k: sum(r.finish_reason == k for r in res_list) for k in ("stop", "length", "grammar_error")},
             "tokens": n_tok, "tokens_per_s": n_tok / decode_s if decode_s else 0.0,
             "forward_ms_per_step": fwd_s * 1e3 / n_steps, "mask_ms_per_step": mask_s * 1e3 / n_steps,
             "mask_frac": mask_s / decode_s if decode_s else 0.0,
