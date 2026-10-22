@@ -17,7 +17,7 @@ comparable with the V100-node run in `../2026-10-21_xgrammar_baseline`).
 ## Correctness
 
 With `--check-against xgrammar`, the naive mask was compared with the official
-XGrammar mask **at every step (1,010 steps in total): 0 differing tokens**,
+XGrammar mask **at every step (810 steps in total): 0 differing tokens**,
 including the BFCL tool set. All traces were accepted. The test suite adds more
 coverage: `tests/test_engine_conformance.py` (bit-exact masks, GPT-2 and Llama-3,
 5 tool sets including edge cases) and `tests/test_json_schema.py` (byte-level
