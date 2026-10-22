@@ -5,7 +5,7 @@ from typing import Any, Dict, List
 from .bfcl import bfcl_tools, load_bfcl, user_query
 from .prompts import tool_call_prompt
 from .synthetic import make_toolset
-from .tool_call import normalize_schema, normalize_tool, tool_call_schema
+from .tool_call import normalize_schema, normalize_tool, tool_call_schema, undispatched_tool_call_schema
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
 

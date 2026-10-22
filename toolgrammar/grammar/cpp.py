@@ -125,6 +125,10 @@ class CppMatcher(GrammarMatcher):
     def ctx_checked(self) -> int:
         return self._m.ctx_checked
 
+    @property
+    def n_configs(self) -> int:
+        return self._m.n_configs
+
 
 class CppCachedEngine(CachedEngine):
     """Stage 2 (config 3) on the C++ core: a private store per compiled grammar."""

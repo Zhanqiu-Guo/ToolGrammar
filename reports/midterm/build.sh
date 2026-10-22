@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build main.pdf. Needs forloop.sty (in TeX Live >= 2019 / Overleaf); on older TeX Live
-# put it on TEXINPUTS, e.g. TEXINPUTS=.:/path/to/forloop//: ./build.sh
+# Build main.pdf. forloop.sty (LGPL, generated from CTAN's forloop.dtx) is bundled because
+# PSC's TeX Live 2018 lacks it.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 pdflatex -interaction=nonstopmode main.tex >/dev/null || true

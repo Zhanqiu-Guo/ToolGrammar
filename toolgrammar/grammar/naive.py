@@ -79,6 +79,11 @@ class NaiveMatcher(GrammarMatcher):
     def is_terminated(self) -> bool:
         return self.terminated
 
+    @property
+    def n_configs(self) -> int:
+        """Parser configurations alive (grammar nondeterminism, e.g. undecided anyOf branches)."""
+        return len(self.state)
+
     def rollback(self, num_tokens: int) -> None:
         for _ in range(num_tokens):
             self.state = self.history.pop()

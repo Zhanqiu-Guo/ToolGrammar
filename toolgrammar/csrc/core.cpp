@@ -405,6 +405,7 @@ class Store {
 
   const Entry& get(int32_t r, int32_t a, int32_t p, int64_t sub, int32_t follow, bool* built = nullptr) {
     PosKey k{r, a, p, follow, sub};
+    n_lookups_++;
     auto it = entries_.find(k);
     if (it != entries_.end()) { if (built) *built = false; return it->second; }
     auto t0 = std::chrono::steady_clock::now();
@@ -465,6 +466,8 @@ class Store {
     d["store_entries"] = entries_.size();
     d["store_bytes"] = bytes;
     d["store_build_ms"] = build_s_ * 1e3;
+    d["store_lookups"] = n_lookups_;
+    d["store_built"] = n_built_;
     d["frames"] = frames_.size();
     d["states"] = states_.size();
     return d;
@@ -481,7 +484,7 @@ class Store {
   std::vector<std::bitset<256>> follows_;
   std::unordered_map<std::string, int32_t> follow_ids_;
   double build_s_ = 0;
-  int64_t n_built_ = 0;
+  int64_t n_built_ = 0, n_lookups_ = 0;
 };
 
 // --------------------------------------------------------------------------------- View
@@ -500,10 +503,16 @@ class View {
   }
 
   const Entry& lookup_pos(int32_t r, int32_t a, int32_t p, int64_t sub) {
+    // per-view cache (as MaskCache.local in Python): the store is consulted once per position,
+    // so store lookups / builds measure cross-grammar reuse, not per-step traffic
+    PosKey k{r, a, p, 0, sub};
+    auto it = local_.find(k);
+    if (it != local_.end()) return *it->second;
     bool built = false;
     const Entry& e = store_->get(r, a, p, sub, follow(r), &built);
     if (built) new_entries_++;
     else hits_++;
+    local_.emplace(k, &e);
     return e;
   }
 
@@ -511,7 +520,7 @@ class View {
     Frame f = store_->frames_[config];
     // Per-tool JIT only on a miss (as in SharedMaskCache.lookup): envelope positions shared by
     // all tools' anyOf alternatives must not warm every tool.
-    if (jit_ && !tool_rules_.empty() && !store_->entries_.count(PosKey{f.rule, f.alt, f.pos, follow(f.rule), f.sub})) {
+    if (jit_ && !tool_rules_.empty() && !local_.count(PosKey{f.rule, f.alt, f.pos, 0, f.sub})) {
       int32_t tool = tool_of(config);
       if (tool >= 0 && !warmed_.count(tool)) {
         warmed_.insert(tool);
@@ -550,6 +559,7 @@ class View {
   std::vector<std::vector<int32_t>> tool_rules_;
   bool jit_;
   std::unordered_set<int32_t> warmed_;
+  std::unordered_map<PosKey, const Entry*, PosKeyHash> local_;
   int64_t new_entries_ = 0, hits_ = 0;
   double jit_s_ = 0;
 };

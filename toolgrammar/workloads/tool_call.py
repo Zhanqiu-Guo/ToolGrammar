@@ -63,3 +63,20 @@ def tool_call_schema(tools: List[Dict[str, Any]]) -> Dict[str, Any]:
             "additionalProperties": False,
         })
     return alts[0] if len(alts) == 1 else {"anyOf": alts}
+
+
+def undispatched_tool_call_schema(tools: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Ablation (no dispatch): ``name`` and ``arguments`` are not tied together.
+
+    Accepts every correct call, but also calls whose arguments belong to another
+    tool, and the parser must keep every tool's argument grammar alive.
+    """
+    tools = [normalize_tool(t) for t in tools]
+    args = [t["parameters"] for t in tools]
+    return {
+        "type": "object",
+        "properties": {"name": {"enum": [t["name"] for t in tools]},
+                       "arguments": args[0] if len(args) == 1 else {"anyOf": args}},
+        "required": ["name", "arguments"],
+        "additionalProperties": False,
+    }

@@ -28,6 +28,7 @@ def make_traces(tokenizer, schema: Dict[str, Any], n: int, stop_token_id: int,
 class ReplayStats:
     mask_s: List[float] = field(default_factory=list)      # per-step fill_next_token_bitmask
     accept_s: List[float] = field(default_factory=list)
+    configs: List[int] = field(default_factory=list)        # parser configurations alive per step
     rejected_at: Optional[int] = None                      # step where a trace token was masked/rejected
 
     def summary(self) -> Dict[str, float]:
@@ -35,7 +36,8 @@ class ReplayStats:
         return {"steps": len(m), "mask_us_mean": float(m.mean()) if len(m) else 0.0,
                 "mask_us_p50": float(np.percentile(m, 50)) if len(m) else 0.0,
                 "mask_us_p99": float(np.percentile(m, 99)) if len(m) else 0.0,
-                "accept_us_mean": float(np.mean(self.accept_s) * 1e6) if self.accept_s else 0.0}
+                "accept_us_mean": float(np.mean(self.accept_s) * 1e6) if self.accept_s else 0.0,
+                "configs_mean": float(np.mean(self.configs)) if self.configs else float("nan")}
 
 
 def replay(engine: GrammarEngine, compiled: CompiledGrammar, trace: Sequence[int],
@@ -52,6 +54,8 @@ def replay(engine: GrammarEngine, compiled: CompiledGrammar, trace: Sequence[int
     bm = allocate_bitmask(engine.vocab_size)
     ref_bm = allocate_bitmask(engine.vocab_size) if ref is not None else None
     for step, tok in enumerate(trace):
+        if hasattr(matcher, "n_configs"):
+            stats.configs.append(matcher.n_configs)
         t = time.perf_counter()
         matcher.fill_next_token_bitmask(bm)
         stats.mask_s.append(time.perf_counter() - t)

@@ -18,7 +18,7 @@ from toolgrammar.cli_common import build_model, load_tools
 from toolgrammar.decoding import generate
 from toolgrammar.eval import validate_tool_call
 from toolgrammar.grammar import TokenizerInfo, get_engine
-from toolgrammar.workloads import load_bfcl, tool_call_prompt, user_query
+from toolgrammar.workloads import load_bfcl, tool_call_prompt, undispatched_tool_call_schema, user_query
 
 DEMO_QUERIES = [
     "What's the weather in Pittsburgh in celsius?",
@@ -51,6 +51,9 @@ def main():
     p.add_argument("--n", type=int, default=8)
     p.add_argument("--max-new-tokens", type=int, default=96)
     p.add_argument("--warmup", type=int, default=1)
+    p.add_argument("--grammar", default="dispatched", choices=["dispatched", "undispatched"],
+                   help="undispatched: ablation where name and arguments are not tied (no dispatch)")
+    p.add_argument("--rep", type=int, default=0, help="repetition index recorded in the output")
     p.add_argument("--out", default=None)
     args = p.parse_args()
 
@@ -70,7 +73,8 @@ def main():
         for tools, query in reqs:
             matcher = None
             if engine is not None:
-                compiled = engine.compile_tool_calls(tools)
+                compiled = (engine.compile_json_schema(undispatched_tool_call_schema(tools))
+                            if args.grammar == "undispatched" else engine.compile_tool_calls(tools))
                 compile_s += compiled.compile_s
                 matcher = engine.matcher(compiled)
             ids = tok.encode(tool_call_prompt(tools, query))[-(1024 - args.max_new_tokens):]
@@ -83,7 +87,7 @@ def main():
         mask_s = sum(r.mask_s for r in res_list)
         n_steps = sum(len(r.steps) for r in res_list)
         row = {
-            "engine": name, "model": args.model, "device": args.device, "fused": not args.no_fused,
+            "engine": name, "grammar": args.grammar, "rep": args.rep, "model": args.model, "device": args.device, "fused": not args.no_fused,
             "tools": args.tools, "requests": len(res_list), "valid_rate": valid / len(res_list),
             # outputs cut off by --max-new-tokens are invalid JSON even when constrained
             "finish_reasons": {k: sum(r.finish_reason == k for r in res_list) for k in ("stop", "length", "grammar_error")},

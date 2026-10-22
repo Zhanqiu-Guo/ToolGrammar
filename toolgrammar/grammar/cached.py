@@ -76,9 +76,11 @@ class MaskStore:
         self.entries: Dict[tuple, CacheEntry] = {}
         self.build_s = 0.0
         self.built = 0
+        self.lookups = 0                  # get() calls from grammar views (hit rate = 1 - built / lookups)
 
     def get(self, pos: Position, follow: Optional[frozenset]) -> Tuple[CacheEntry, bool]:
         """(entry, was_cached)."""
+        self.lookups += 1
         key = (pos, follow)
         e = self.entries.get(key)
         if e is not None:

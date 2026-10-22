@@ -59,3 +59,18 @@ def test_bfcl_loader():
     assert len(ex) == 200 and ex[0]["function"]
     tools = list(bfcl_tools("multiple"))
     jsonschema.Draft202012Validator.check_schema(tool_call_schema(tools[:16]))
+
+
+def test_undispatched_schema_is_looser():
+    """The no-dispatch ablation accepts every valid call, and also mismatched name/arguments."""
+    from toolgrammar.workloads import undispatched_tool_call_schema
+
+    tools = load_demo_tools()
+    strict, loose = tool_call_schema(tools), undispatched_tool_call_schema(tools)
+    rng = random.Random(0)
+    for _ in range(20):
+        jsonschema.validate(random_instance(strict, rng), loose)
+    wrong = {"name": "get_weather", "arguments": {"query": "x"}}       # web_search's arguments
+    jsonschema.validate(wrong, loose)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(wrong, strict)

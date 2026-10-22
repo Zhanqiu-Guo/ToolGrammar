@@ -182,4 +182,20 @@ and tool maps stay in Python.
 |---|---|---|
 | [new] | `reports/midterm/main.tex`, `main.pdf` | mid-term report in the proposal's MLSys 2024 template (`mlsys2024.sty`, `[accepted]`, course notice) |
 | [new] | `reports/midterm/reference.bib` | the proposal's bibliography plus Outlines |
-| [new] | `reports/midterm/build.sh` | pdflatex + bibtex build (TeX Live 2018 on PSC lacks `forloop.sty`; put it on `TEXINPUTS`) |
+| [new] | `reports/midterm/build.sh`, `reports/midterm/forloop.sty` | pdflatex + bibtex build; `forloop.sty` (LGPL, generated from CTAN `forloop.dtx`) bundled because PSC's TeX Live 2018 lacks it |
+
+## 9. Full evaluation (grid, hit rates, dispatch ablation, repeats)
+
+| | File | Change | Why |
+|---|---|---|---|
+| [mod] | `toolgrammar/grammar/cached.py`, `toolgrammar/csrc/core.cpp` | store counters `store_lookups` / `store_built` (a lookup = first resolution of a position by a grammar) | report cache hit rate (proposal metric) |
+| [mod] | `toolgrammar/csrc/core.cpp` | per-view local cache in `View` (as Python's `MaskCache.local`); per-tool JIT condition now identical to Python (warm a tool on its first lookup miss in this grammar) | Python and C++ hit rates now agree exactly |
+| [mod] | `toolgrammar/grammar/naive.py`, `cpp.py`; `eval/replay.py` | `n_configs` on matchers; replay records parser configurations per step | measure what dispatch saves |
+| [new] | `toolgrammar/workloads/tool_call.py` `undispatched_tool_call_schema()` | ablation grammar `{"name": enum(all), "arguments": anyOf(all args)}`: name and arguments not tied | dispatch ablation (proposal); test in `tests/test_workloads.py` |
+| [mod] | `scripts/bench_mask.py` | `--format undispatched`, `--seed`, `--repeats` | |
+| [mod] | `scripts/bench_compile.py` | `--complexity` (list), `--repeats`; records `warm_store_hit_rate`, `warm_grammar_cache_hit_rate` | full grid, hit rates, variance |
+| [mod] | `scripts/bench_e2e.py` | `--grammar undispatched`, `--rep` | end-to-end dispatch ablation and repeats |
+| [new] | `scripts/summarize.py` | aggregate repeated rows to mean ± std | |
+| [new] | `scripts/slurm/e2e_repeats.sh`, `results/2026-10-22_full_eval/run_cpu.sh` | the full evaluation (GPU and CPU parts) | |
+| [new] | `results/2026-10-22_full_eval/` | full evaluation results | |
+| [mod] | `reports/midterm/main.tex` | updated with the full evaluation: infrastructure note (PSC instead of the proposal's RTX 5080), means over 3 repeats, full grid, hit rates, dispatch ablation (micro + end to end), revised remaining work | |

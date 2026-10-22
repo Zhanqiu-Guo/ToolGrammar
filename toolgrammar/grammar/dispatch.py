@@ -219,6 +219,7 @@ class ToolGrammarEngine(GrammarEngine):
 
     def stats(self) -> Dict[str, Any]:
         s = {"trie_nodes": self.trie.n_nodes, "store_entries": len(self.store.entries),
+             "store_lookups": self.store.lookups, "store_built": self.store.built,
              "store_bytes": self.store.nbytes, "store_build_ms": self.store.build_s * 1e3,
              "grammar_rules": len(self.grammar.rules), "compiles": self.compiles,
              "grammar_cache_hits": self.grammar_cache_hits}

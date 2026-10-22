@@ -63,30 +63,42 @@ def main():
     p.add_argument("--n-tools", nargs="+", type=int, default=[1, 4, 16, 32])
     p.add_argument("--overlap", nargs="+", default=["low", "high"])
     p.add_argument("--mode", nargs="+", default=["static", "dynamic"])
-    p.add_argument("--complexity", default="nested")
+    p.add_argument("--complexity", nargs="+", default=["nested"])
     p.add_argument("--requests", type=int, default=10)
     p.add_argument("--pool", type=int, default=64, help="tool pool size for dynamic tool sets")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--repeats", type=int, default=1, help="repeat with seeds seed, seed+1, ...")
     p.add_argument("--out", default=None)
     args = p.parse_args()
 
     tok = AutoTokenizer.from_pretrained(TOKENIZERS.get(args.tokenizer, args.tokenizer))
     info = TokenizerInfo.from_huggingface(tok)
     rows = []
-    for mode in args.mode:
-        for overlap in args.overlap:
-            for n in args.n_tools:
+    import itertools
+    for rep_i, mode, complexity, overlap, n in itertools.product(range(args.repeats), args.mode, args.complexity,
+                                                                 args.overlap, args.n_tools):
+                seed = args.seed + rep_i
                 for name in args.engines:
                     engine = get_engine(name, info)              # fresh engine: cold start per config
-                    rng = random.Random(args.seed)
-                    reqs = [run_request(engine, tok, info, tools, rng)
-                            for tools in request_stream(n, overlap, mode, args.requests, args.pool,
-                                                        args.complexity, args.seed)]
+                    rng = random.Random(seed)
+                    reqs, snaps = [], []
+                    for tools in request_stream(n, overlap, mode, args.requests, args.pool, complexity, seed):
+                        reqs.append(run_request(engine, tok, info, tools, rng))
+                        st = engine.stats()
+                        snaps.append((st.get("store_lookups"), st.get("store_built"), st.get("grammar_cache_hits")))
                     cold, warm = reqs[0], reqs[1:]
+                    # store hit rate over warm requests: positions served without classification
+                    hit = float("nan")
+                    shared = name.startswith("toolgrammar")      # engines with an engine-wide store
+                    if shared and snaps[-1][0] is not None and len(snaps) > 1 and snaps[-1][0] > snaps[0][0]:
+                        hit = 1 - (snaps[-1][1] - snaps[0][1]) / (snaps[-1][0] - snaps[0][0])
                     agg = lambda k: float(np.mean([r[k] for r in warm])) if warm else float("nan")
                     st = engine.stats()
                     row = {"engine": name, "tokenizer": args.tokenizer, "mode": mode, "overlap": overlap,
-                           "n_tools": n, "requests": len(reqs),
+                           "complexity": complexity, "rep": rep_i, "seed": seed,
+                           "n_tools": n, "requests": len(reqs), "warm_store_hit_rate": hit,
+                           "warm_grammar_cache_hit_rate": ((snaps[-1][2] - snaps[0][2]) / (len(snaps) - 1)
+                                                           if shared and len(snaps) > 1 else float("nan")),
                            "cold_compile_ms": cold["compile_ms"], "cold_first_mask_ms": cold["first_mask_ms"],
                            "cold_total_ms": cold["total_ms"],
                            "warm_compile_ms": agg("compile_ms"), "warm_first_mask_ms": agg("first_mask_ms"),
