@@ -14,7 +14,10 @@ from typing import Any, Dict, List
 # BFCL uses Python-flavoured type names.
 _BFCL_TYPES = {"dict": "object", "float": "number", "tuple": "array", "int": "integer",
                "str": "string", "bool": "boolean", "list": "array"}
-_DROP_KEYS = {"optional", "default", "description", "format", "examples"}
+_DROP_KEYS = {"optional", "default", "description", "format", "examples", "title",
+              # value constraints: outside the supported subset (see grammar/json_schema.py)
+              "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+              "pattern", "minLength", "maxLength", "minItems", "maxItems", "uniqueItems"}
 
 
 def normalize_schema(schema: Dict[str, Any]) -> Dict[str, Any]:

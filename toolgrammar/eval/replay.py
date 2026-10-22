@@ -57,8 +57,9 @@ def replay(engine: GrammarEngine, compiled: CompiledGrammar, trace: Sequence[int
         stats.mask_s.append(time.perf_counter() - t)
         if ref is not None:
             ref.fill_next_token_bitmask(ref_bm)
-            if not np.array_equal(bm, ref_bm):
-                ours, theirs = bitmask_to_bool(bm, engine.vocab_size), bitmask_to_bool(ref_bm, engine.vocab_size)
+            # compare the first V bits only (padding bits of the last word are unspecified)
+            ours, theirs = bitmask_to_bool(bm, engine.vocab_size), bitmask_to_bool(ref_bm, engine.vocab_size)
+            if not np.array_equal(ours, theirs):
                 diff = np.flatnonzero(ours != theirs)
                 raise AssertionError(f"mask mismatch at step {step}: {len(diff)} tokens differ, e.g. {diff[:10].tolist()}")
         if not bitmask_to_bool(bm, engine.vocab_size)[tok]:

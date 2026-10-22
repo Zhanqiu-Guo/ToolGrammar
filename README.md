@@ -21,13 +21,13 @@ compilation) on top of a MiniTorch GPT-2. We compare against the
 | Decode loop with grammar hook + per-phase timing | ✅ done |
 | Workloads (demo, BFCL, synthetic), validator, replay and benchmark harness | ✅ done |
 | Official XGrammar baseline behind our interface | ✅ done ([baseline results](results/2026-10-21_xgrammar_baseline/README.md)) |
-| **Stage 1** JSON-Schema compiler + naive matcher (`naive`) | ⬜ not started (interface + plan only) |
+| **Stage 1** JSON-Schema compiler + naive matcher (`naive`) | ✅ done, bit-identical to XGrammar (`tests/test_engine_conformance.py`, `tests/test_json_schema.py`) |
 | **Stage 2** adaptive token-mask cache (`cached`) | ⬜ not started |
 | **Stage 3** TagDispatch, lazy and cross-schema compilation (`toolgrammar`) | ⬜ not started |
 | Device-resident MiniTorch tensors (needed for meaningful end-to-end numbers) | ⬜ not started (see below) |
 
-**No ToolGrammar engine exists yet.** All grammar numbers so far come from
-official XGrammar. A first baseline run showed that a MiniTorch decode step
+Stage 1 (`naive`) is implemented and its masks are bit-identical to XGrammar's.
+Stages 2–3 are not implemented yet. A first baseline run showed that a MiniTorch decode step
 takes about 1.3 s, because every CUDA op re-copies its inputs, including the
 weights, between host and device. The grammar costs only about 8 µs per step,
 so end-to-end overhead is currently unmeasurable. See the
@@ -55,8 +55,10 @@ toolgrammar/
 │   │   ├── bitmask.py         # packed int32 token bitmask (XGrammar-compatible layout)
 │   │   ├── tokenizer_info.py  # vocab -> raw bytes (byte-level BPE), special/stop tokens
 │   │   ├── xgrammar_backend.py# official XGrammar behind our interface (baseline + oracle)
-│   │   ├── json_schema.py     # [Stage 1] JSON Schema subset -> grammar            (TODO; target: docs/xgrammar_reference.md)
-│   │   ├── naive.py           # [Stage 1] vocabulary-wide per-token matching        (TODO)
+│   │   ├── ir.py              # [Stage 1] grammar IR (Lit / CharClass / Ref, right-recursive repetition)
+│   │   ├── json_schema.py     # [Stage 1] JSON Schema subset -> grammar IR (same language as XGrammar)
+│   │   ├── parser.py          # [Stage 1] byte-level nondeterministic PDA, UTF-8 validation like XGrammar
+│   │   ├── naive.py           # [Stage 1] vocabulary-wide per-token matching
 │   │   ├── cached.py          # [Stage 2] adaptive token-mask cache                 (TODO)
 │   │   └── dispatch.py        # [Stage 3] TagDispatch + lazy / cross-schema cache   (TODO)
 │   ├── decoding/
@@ -218,6 +220,15 @@ sbatch scripts/slurm/test_gpu.sh     # + CUDA / fused-kernel parity and hw4 Mini
 - `grammar/naive.py`: for each step, run **every** token's bytes through a copy of
   the state. Allow stop tokens only when the grammar can terminate.
 - Done when: `test_engine_conformance.py[naive-*]` passes (bit-exact against XGrammar).
+- **✅ Done (2026-10-21).** `ir.py` + `json_schema.py` + `parser.py` + `naive.py`.
+  The parser state is a set of persistent stacks (handling `anyOf`
+  nondeterminism), with tail-call elimination for repetition and XGrammar's
+  UTF-8 rules (no overlong forms, ≤ U+10FFFF, surrogates allowed). It does not
+  implement XGrammar's lookahead assertion, which doesn't change the language.
+  Verified by bit-exact masks on GPT-2 and Llama-3 (demo, synthetic, and
+  edge-case tool sets), plus byte-level language fuzzing on edge schemas
+  (`tests/test_json_schema.py`). Cost: about 0.3 s per mask on GPT-2, which is
+  the baseline Stage 2 has to beat.
 
 ### Stage 2 — XGrammar-style adaptive token-mask cache (Oct 19 – Nov 4) · Boyao
 - At compile time, classify each token, for each automaton position, as
