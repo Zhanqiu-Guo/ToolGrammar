@@ -73,6 +73,13 @@ class GrammarEngine(ABC):
 
         return self.compile_json_schema(tool_call_schema(tools))
 
+    def compile_tool_tags(self, tools: List[Dict[str, Any]]) -> CompiledGrammar:
+        """Free text with tool calls as structural tags (``<function=NAME>{args}</function>``).
+
+        See ``toolgrammar.grammar.structural_tag`` for the exact format.
+        """
+        raise NotImplementedError(f"{self.name}: structural tags not supported")
+
     @abstractmethod
     def matcher(self, compiled: CompiledGrammar) -> GrammarMatcher:
         ...

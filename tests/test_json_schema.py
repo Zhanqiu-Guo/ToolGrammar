@@ -53,23 +53,29 @@ TRICKY = [
     '{"xs": []}', '{"xs": [1, 2], "objs": [{"k": "a"}, {"k": "b"}], "nested": [[1.5], []], "untyped": [{}]}',
     '{"xs": [1,2]}', '{"e": "é", "c": "fixed"}', '{"e": 2.5, "c": "fixed"}', '{"e": "q\\"t", "c": "fixed"}',
     '{"e": 3, "c": "fixed"}', '{"t": null, "u": 3}', '{"t": "x", "u": {"x": false}}', '{"t": 1, "u": 3}',
+    # whitespace variants (valid only with any_whitespace)
+    '{ "s" : "a" ,\n\t"i":1,"n" :2 }', '{\r\n}', '{ }', '{"xs": [ 1 ,2 ] }', '{"xs":[ ]}',
+    '{"v": { "k" : [ 1 , {} , [ ] ] } }', '{"e" :"é","c":"fixed"}', '{ "a":1 , "b":"x" }', '{"a" 1}',
+    '{"s": "a"  , "i": 1, "n": 2}', ' {"s": "a", "i": 1, "n": 2}', '{"s": "a", "i": 1, "n": 2} ',
 ]
 BAD_BYTES = [b"\x80", b"\xc0\x80", b"\xc1\xbf", b"\xe0\x80\x80", b"\xe0\xa0\x80", b"\xed\xa0\x80",
              b"\xf0\x8f\xbf\xbf", b"\xf0\x90\x80\x80", b"\xf4\x90\x80\x80", b"\xf5\x80", b"\xff", b"\x00", b"\x1f"]
 
 
-@pytest.fixture(scope="module")
-def engines():
+@pytest.fixture(scope="module", params=[False, True], ids=["compact", "any_ws"])
+def engines(request):
     pytest.importorskip("xgrammar")
     tok = AutoTokenizer.from_pretrained("gpt2")
     info = TokenizerInfo.from_huggingface(tok)
     byte_tok = {info.decoded_vocab[i][0]: i for i in range(info.vocab_size) if len(info.decoded_vocab[i]) == 1}
     assert len(byte_tok) == 256
-    return get_engine("naive", info), get_engine("xgrammar", info), byte_tok, info.stop_token_ids[0]
+    ws = request.param
+    return (get_engine("naive", info, any_whitespace=ws), get_engine("xgrammar", info, any_whitespace=ws),
+            byte_tok, info.stop_token_ids[0])
 
 
 def mutations(s: str, rng: random.Random, n: int):
-    alphabet = list('{}[]":, -.0123456789eEtrufalsn\\') + ["é", "\t", "\n"]
+    alphabet = list('{}[]":, -.0123456789eEtrufalsn\\') + ["é", "\t", "\n", "\r", "  "]
     for _ in range(n):
         i = rng.randrange(len(s) + 1)
         op = rng.randrange(3)
@@ -114,4 +120,4 @@ def test_unsupported_keywords_rejected():
 
 def test_grammar_prints():
     text = str(schema_to_grammar(EDGE_SCHEMAS["primitives"]))
-    assert "*root ::=" in text and "basic_string_sub" in text
+    assert "*obj_" in text and "basic_string_sub" in text      # root is content-addressed

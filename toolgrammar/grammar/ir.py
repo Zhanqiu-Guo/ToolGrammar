@@ -14,7 +14,7 @@ the parser applies tail-call elimination so these do not grow the stack.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Sequence, Tuple, Union
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 
 @dataclass(frozen=True)
@@ -44,7 +44,79 @@ class Ref:
     rule: int
 
 
-Element = Union[Lit, CharClass, Ref]
+@dataclass(frozen=True)
+class Repeat:
+    """Zero or more ASCII characters from ``cls``, matched in place (e.g. JSON whitespace).
+
+    Inlining ``[ \\n\\r\\t]*`` instead of calling a separate ``ws`` rule keeps the
+    continuation inside the current rule, so the Stage 2 cache does not have to treat
+    "whitespace followed by anything" as context-dependent.
+    """
+    cls: CharClass
+
+    def __post_init__(self):
+        assert not self.cls.allows_non_ascii, "Repeat supports ASCII classes only"
+
+
+@dataclass(frozen=True)
+class Dispatch:
+    """Stage 3 TagDispatch: free text (any bytes) until one of ``triggers`` appears,
+    then the matching ``targets[i]`` rule is entered, as if by a ``Ref`` at this
+    position. Free text may end at any point (the element is nullable). Matches
+    XGrammar's ``TagDispatch``; looping back to free text after a tag is done by
+    the target rules ending in a ``Ref`` to the rule that holds this element.
+    """
+    triggers: Tuple[bytes, ...]
+    targets: Tuple[int, ...]
+
+    @property
+    def automaton(self) -> "TriggerAutomaton":
+        return TriggerAutomaton.get(self.triggers)
+
+
+class TriggerAutomaton:
+    """Aho-Corasick DFA over bytes: ``delta[state][byte]``; ``final[state]`` = trigger index or -1."""
+
+    _cache: Dict[Tuple[bytes, ...], "TriggerAutomaton"] = {}
+
+    @classmethod
+    def get(cls, triggers: Tuple[bytes, ...]) -> "TriggerAutomaton":
+        if triggers not in cls._cache:
+            cls._cache[triggers] = cls(triggers)
+        return cls._cache[triggers]
+
+    def __init__(self, triggers: Tuple[bytes, ...]):
+        goto: List[Dict[int, int]] = [{}]
+        final = [-1]
+        for i, t in enumerate(triggers):
+            s = 0
+            for b in t:
+                if b not in goto[s]:
+                    goto.append({})
+                    final.append(-1)
+                    goto[s][b] = len(goto) - 1
+                s = goto[s][b]
+            if final[s] < 0:
+                final[s] = i
+        fail = [0] * len(goto)
+        delta = [[0] * 256 for _ in goto]
+        order = [0]
+        for s in order:                                     # BFS
+            for b in range(256):
+                if b in goto[s]:
+                    nxt = goto[s][b]
+                    delta[s][b] = nxt
+                    if s != 0:
+                        fail[nxt] = delta[fail[s]][b]
+                    order.append(nxt)
+                else:
+                    delta[s][b] = delta[fail[s]][b] if s != 0 else 0
+        self.delta = delta
+        self.final = final
+        self.n_states = len(goto)
+
+
+Element = Union[Lit, CharClass, Ref, Repeat, Dispatch]
 Sequence_ = Tuple[Element, ...]
 
 
@@ -108,6 +180,11 @@ class Grammar:
                 return repr(e.data)[1:]
             if isinstance(e, Ref):
                 return self.names[e.rule]
+            if isinstance(e, Repeat):
+                return el(e.cls) + "*"
+            if isinstance(e, Dispatch):
+                pairs = ", ".join(f"({t!r} -> {self.names[r]})" for t, r in zip(e.triggers, e.targets))
+                return f"TagDispatch({pairs})"
             body = "".join(chr(lo) if lo == hi else f"{chr(lo)}-{chr(hi)}" for lo, hi in e.ranges)
             return f"[{'^' if e.negated else ''}{body!r}]"
 
@@ -118,16 +195,34 @@ class Grammar:
         return "\n".join(lines)
 
 
-def first_follow(g: Grammar):
+def reachable(g: Grammar, root: int) -> List[int]:
+    """Rule ids reachable from ``root`` (including it), in discovery order."""
+    seen, order, stack = {root}, [root], [root]
+    while stack:
+        r = stack.pop()
+        for alt in g.rules[r]:
+            for e in alt:
+                refs = (e.rule,) if isinstance(e, Ref) else (e.targets if isinstance(e, Dispatch) else ())
+                for t in refs:
+                    if t not in seen:
+                        seen.add(t)
+                        order.append(t)
+                        stack.append(t)
+    return order
+
+
+def first_follow(g: Grammar, root: Optional[int] = None):
     """Byte-level FIRST / FOLLOW sets and nullability for every rule.
 
     FIRST of a ``CharClass`` holds its ASCII members plus every UTF-8 lead byte
     (C2-F4) if it can match a non-ASCII code point. FOLLOW(r) over-approximates
     the bytes that can come right after r completes in any real stack (the root
     has an empty FOLLOW; end of input is handled by stop tokens). Used by the
-    Stage 2 context expansion.
+    Stage 2 context expansion. With ``root``, only rules reachable from it are
+    considered, so a shared grammar table yields per-grammar FOLLOW sets.
     """
     n = len(g.rules)
+    rules = reachable(g, root) if root is not None else list(range(n))
     nullable = [False] * n
     first = [set() for _ in range(n)]
 
@@ -136,6 +231,10 @@ def first_follow(g: Grammar):
             return {e.data[0]}, False
         if isinstance(e, Ref):
             return first[e.rule], nullable[e.rule]
+        if isinstance(e, Dispatch):
+            return set(range(256)), True
+        if isinstance(e, Repeat):
+            return {b for b in range(0x80) if e.cls.contains(b)}, True
         s = {b for b in range(0x80) if e.contains(b)}
         if e.allows_non_ascii:
             s |= set(range(0xC2, 0xF5))
@@ -153,8 +252,8 @@ def first_follow(g: Grammar):
     changed = True
     while changed:
         changed = False
-        for r, alts in enumerate(g.rules):
-            for alt in alts:
+        for r in rules:
+            for alt in g.rules[r]:
                 f, null = seq_first(alt)
                 if not f <= first[r]:
                     first[r] |= f
@@ -166,14 +265,16 @@ def first_follow(g: Grammar):
     changed = True
     while changed:
         changed = False
-        for r, alts in enumerate(g.rules):
-            for alt in alts:
+        for r in rules:
+            for alt in g.rules[r]:
                 for i, e in enumerate(alt):
-                    if not isinstance(e, Ref):
+                    targets = (e.rule,) if isinstance(e, Ref) else (e.targets if isinstance(e, Dispatch) else ())
+                    if not targets:
                         continue
                     f, null = seq_first(alt[i + 1:])
                     add = f | (follow[r] if null else set())
-                    if not add <= follow[e.rule]:
-                        follow[e.rule] |= add
-                        changed = True
+                    for t in targets:
+                        if not add <= follow[t]:
+                            follow[t] |= add
+                            changed = True
     return first, follow, nullable

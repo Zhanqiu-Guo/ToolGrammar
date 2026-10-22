@@ -50,3 +50,19 @@ def random_instance(schema: Dict[str, Any], rng: random.Random, depth: int = 0) 
 
 def dumps(obj: Any) -> str:
     return json.dumps(obj, separators=SEPARATORS, ensure_ascii=False)
+
+
+FREE_TEXT = ["Sure, let me check. ", "", "Calling a tool: ", "<func", "a < b ", "<<", "<function", "\n",
+             "done. ", "x<f", "tags like </function> are just text here. ", "日本語 "]
+
+
+def random_tagged_text(tools, rng: random.Random, max_calls: int = 2) -> str:
+    """Free text with 0..max_calls ``<function=NAME>{args}</function>`` calls (structural-tag format)."""
+    from toolgrammar.workloads.tool_call import normalize_tool
+
+    out = [rng.choice(FREE_TEXT)]
+    for _ in range(rng.randint(0, max_calls)):
+        tool = normalize_tool(rng.choice(tools))
+        out.append(f"<function={tool['name']}>" + dumps(random_instance(tool["parameters"], rng)) + "</function>")
+        out.append(rng.choice(FREE_TEXT))
+    return "".join(out)

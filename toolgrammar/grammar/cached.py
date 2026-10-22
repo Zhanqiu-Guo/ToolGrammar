@@ -39,7 +39,7 @@ import numpy as np
 
 from .base import CompiledGrammar, GrammarMatcher
 from .bitmask import bitmask_from_bool
-from .ir import Lit, Ref, first_follow
+from .ir import Dispatch, Lit, Ref, first_follow, reachable
 from .naive import NaiveEngine, NaiveMatcher
 from .parser import ACCEPT, CONTEXT, CTX, Parser
 from .vocab_trie import VocabTrie, get_trie
@@ -59,51 +59,49 @@ class CacheEntry:
         return self.ids.nbytes + self.ctx_dep.nbytes
 
 
-class MaskCache:
-    """Per-compiled-grammar cache of position -> CacheEntry."""
+class MaskStore:
+    """Token-mask cache entries, keyed by (position, FOLLOW set of the position's rule).
 
-    def __init__(self, parser: Parser, trie: VocabTrie, vocab_size: int, context_expansion: bool = True):
-        self.parser = parser
-        self.follow = first_follow(parser.g)[1] if context_expansion else None
+    One store can serve many grammars that share a rule table (Stage 3): a
+    position's classification depends only on the rule bodies below it (fixed by
+    content addressing) and, with context expansion, on FOLLOW(rule) in the
+    grammar using it. Keying by FOLLOW makes sharing exact: a fragment used in
+    two contexts with different FOLLOW sets gets two entries.
+    """
+
+    def __init__(self, stepper: Parser, trie: VocabTrie, vocab_size: int):
+        self.stepper = stepper            # any Parser over the shared rule table (root unused)
         self.trie = trie
         self.vocab_size = vocab_size
-        self.entries: Dict[Position, CacheEntry] = {}
-        self.hits = self.misses = 0
+        self.entries: Dict[tuple, CacheEntry] = {}
         self.build_s = 0.0
+        self.built = 0
 
-    def positions(self):
-        for r, alts in enumerate(self.parser.seqs):
-            for a, seq in enumerate(alts):
-                for p, el in enumerate(seq):
-                    if type(el) is Lit:
-                        for off in range(len(el.data)):
-                            yield (r, a, p, off)
-                    elif type(el) is not Ref:
-                        yield (r, a, p, 0)
-
-    def precompute(self) -> None:
-        for pos in self.positions():
-            self.get(pos)
-        self.hits = self.misses = 0
-
-    def get(self, pos: Position) -> CacheEntry:
-        e = self.entries.get(pos)
+    def get(self, pos: Position, follow: Optional[frozenset]) -> Tuple[CacheEntry, bool]:
+        """(entry, was_cached)."""
+        key = (pos, follow)
+        e = self.entries.get(key)
         if e is not None:
-            self.hits += 1
-            return e
-        self.misses += 1
+            return e, True
         t = time.perf_counter()
-        e = self.entries[pos] = self._classify(pos)
+        e = self.entries[key] = self._classify(pos, follow)
         self.build_s += time.perf_counter() - t
-        return e
+        self.built += 1
+        return e, False
 
-    def _classify(self, pos: Position) -> CacheEntry:
-        step = self.parser.step
+    @property
+    def nbytes(self) -> int:
+        return int(sum(e.nbytes for e in self.entries.values()))
+
+    def _classify(self, pos: Position, follow: Optional[frozenset]) -> CacheEntry:
+        step = self.stepper.step
         order = self.trie.order
         accepted: List[int] = []
         ctx_ranges: List[Tuple[int, int]] = []
         start = frozenset({(*pos, CONTEXT)})
-        follow = self.follow[pos[0]] if self.follow is not None else None
+        # step() memo: in free text / string bodies the state rarely changes, so most
+        # (state, byte) pairs repeat across the trie
+        memo: Dict[tuple, frozenset] = {}
         # DFS: (node, state after the node's prefix, a path left the rule with bytes remaining)
         stack = [(self.trie.root, start, False)]
         while stack:
@@ -112,7 +110,10 @@ class MaskCache:
             has_ctx = CTX in state
             for b, child in node.children.items():
                 ctx_child = ctx_seen or (has_ctx and (follow is None or b in follow))
-                nxt = step(state, b)
+                key = (state, b)
+                nxt = memo.get(key)
+                if nxt is None:
+                    nxt = memo[key] = step(state, b)
                 if nxt:
                     stack.append((child, nxt, ctx_child))
                 elif ctx_child:
@@ -129,12 +130,69 @@ class MaskCache:
         rejected[ctx] = False
         return CacheEntry(False, np.flatnonzero(rejected).astype(np.int32), ctx, len(acc))
 
+
+class MaskCache:
+    """One grammar's view of a ``MaskStore``: its root, FOLLOW sets and hit statistics."""
+
+    def __init__(self, parser: Parser, store: MaskStore, context_expansion: bool = True):
+        self.parser = parser
+        self.store = store
+        self.trie = store.trie
+        self.vocab_size = store.vocab_size
+        self.rules = reachable(parser.g, parser.root)
+        follow = first_follow(parser.g, parser.root)[1] if context_expansion else None
+        self.follow = ({r: frozenset(follow[r]) for r in self.rules} if follow is not None else None)
+        self.hits = self.misses = 0
+        self.local: Dict[Position, CacheEntry] = {}     # this grammar's resolved entries
+
+    @property
+    def entries(self) -> Dict[Position, CacheEntry]:
+        return self.local
+
+    def positions(self, rules=None):
+        seqs = self.parser.seqs
+        for r in (self.rules if rules is None else rules):
+            for a, seq in enumerate(seqs[r]):
+                for p, el in enumerate(seq):
+                    if type(el) is Lit:
+                        for off in range(len(el.data)):
+                            yield (r, a, p, off)
+                    elif type(el) is Dispatch:
+                        ac = el.automaton
+                        for st in range(ac.n_states):
+                            if ac.final[st] < 0:
+                                yield (r, a, p, st)
+                    elif type(el) is not Ref:
+                        yield (r, a, p, 0)
+
+    def precompute(self, rules=None) -> None:
+        for pos in self.positions(rules):
+            self.get(pos)
+        self.hits = self.misses = 0
+
+    def get(self, pos: Position) -> CacheEntry:
+        e = self.local.get(pos)
+        if e is not None:
+            self.hits += 1
+            return e
+        self.misses += 1
+        e, _ = self.store.get(pos, self.follow[pos[0]] if self.follow is not None else None)
+        self.local[pos] = e
+        return e
+
+    def lookup(self, config) -> CacheEntry:
+        return self.get(config[:4])
+
+    @property
+    def build_s(self) -> float:
+        return self.store.build_s
+
     def stats(self) -> Dict[str, float]:
-        n_ctx = [len(e.ctx_dep) for e in self.entries.values()]
+        n_ctx = [len(e.ctx_dep) for e in self.local.values()]
         return {
-            "cache_positions": len(self.entries),
-            "cache_bytes": int(sum(e.nbytes for e in self.entries.values())),
-            "cache_build_ms": self.build_s * 1e3,
+            "cache_positions": len(self.local),
+            "cache_bytes": int(sum(e.nbytes for e in self.local.values())),
+            "cache_build_ms": self.store.build_s * 1e3,
             "ctx_dep_mean": float(np.mean(n_ctx)) if n_ctx else 0.0,
             "ctx_dep_max": int(max(n_ctx)) if n_ctx else 0,
             "cache_hits": self.hits,
@@ -158,7 +216,7 @@ class CachedMatcher(NaiveMatcher):
         for config in self.state:
             if config is ACCEPT:
                 continue
-            e = self.cache.get(config[:4])
+            e = self.cache.lookup(config)
             if e.stores_accepted:
                 allowed[e.ids] = True
             else:
@@ -180,8 +238,9 @@ class CachedMatcher(NaiveMatcher):
 class CachedEngine(NaiveEngine):
     name = "cached"
 
-    def __init__(self, tokenizer_info, precompute: bool = True, context_expansion: bool = True):
-        super().__init__(tokenizer_info)
+    def __init__(self, tokenizer_info, precompute: bool = True, context_expansion: bool = True,
+                 any_whitespace: bool = False):
+        super().__init__(tokenizer_info, any_whitespace=any_whitespace)
         self.precompute = precompute
         self.context_expansion = context_expansion
         self.trie = get_trie(tokenizer_info)
@@ -190,7 +249,17 @@ class CachedEngine(NaiveEngine):
     def compile_json_schema(self, schema) -> CompiledGrammar:
         t = time.perf_counter()
         parser = super().compile_json_schema(schema).payload
-        cache = MaskCache(parser, self.trie, self.vocab_size, self.context_expansion)
+        # Stage 2: a private store per compiled grammar (no sharing; see dispatch.py for Stage 3)
+        cache = MaskCache(parser, MaskStore(parser, self.trie, self.vocab_size), self.context_expansion)
+        if self.precompute:
+            cache.precompute()
+        self._last_cache = cache
+        return CompiledGrammar((parser, cache), time.perf_counter() - t)
+
+    def compile_tool_tags(self, tools) -> CompiledGrammar:
+        t = time.perf_counter()
+        parser = super().compile_tool_tags(tools).payload
+        cache = MaskCache(parser, MaskStore(parser, self.trie, self.vocab_size), self.context_expansion)
         if self.precompute:
             cache.precompute()
         self._last_cache = cache

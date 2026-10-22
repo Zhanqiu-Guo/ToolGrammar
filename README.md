@@ -23,11 +23,12 @@ compilation) on top of a MiniTorch GPT-2. We compare against the
 | Official XGrammar baseline behind our interface | ✅ done ([baseline results](results/2026-10-21_xgrammar_baseline/README.md)) |
 | **Stage 1** JSON-Schema compiler + naive matcher (`naive`) | ✅ done, bit-identical to XGrammar (`tests/test_engine_conformance.py`, `tests/test_json_schema.py`) |
 | **Stage 2** adaptive token-mask cache + context expansion (`cached`) | ✅ done, bit-identical ([results](results/2026-10-21_stage2_cached/README.md)) |
-| **Stage 3** TagDispatch, lazy and cross-schema compilation (`toolgrammar`) | ⬜ not started |
+| **Stage 3** cross-schema/request sharing, per-tool JIT, TagDispatch (`toolgrammar`) | ✅ done, bit-identical in JSON and tag mode ([results](results/2026-10-21_stage3_toolgrammar/README.md)) |
+| C++ port of the hot paths (classification, context-dependent re-check, bitmask merge) | ⬜ next |
 | MiniTorch inference performance (memory pool, resident weights) | ✅ decode step 1,509 → 171 ms ([details](docs/CHANGES.md#4-minitorch-inference-performance-decode-step-1509-ms--171-ms-on-a-v100)) |
 
-Stages 1–2 (`naive`, `cached`) are implemented and bit-identical to XGrammar.
-Stage 3 is next. Every change relative to hw4 is listed in
+Stages 1–3 (`naive`, `cached`, `toolgrammar`) are implemented and bit-identical to
+XGrammar. Next: C++ port of the hot paths. Every change relative to hw4 is listed in
 [docs/CHANGES.md](docs/CHANGES.md).
 
 ---
@@ -58,7 +59,8 @@ toolgrammar/
 │   │   ├── naive.py           # [Stage 1] vocabulary-wide per-token matching
 │   │   ├── vocab_trie.py      # [Stage 2] byte trie of the vocabulary (DFS-numbered subtrees)
 │   │   ├── cached.py          # [Stage 2] adaptive token-mask cache + context expansion
-│   │   └── dispatch.py        # [Stage 3] TagDispatch + lazy / cross-schema cache   (TODO)
+│   │   ├── structural_tag.py  # [Stage 3] free text + <function=NAME>{...}</function> (TagDispatch)
+│   │   └── dispatch.py        # [Stage 3] ToolGrammarEngine: shared store, whole-grammar LRU, per-tool JIT
 │   ├── decoding/
 │   │   ├── generate.py        # decode loop: forward -> fill mask -> apply -> sample -> accept (timed)
 │   │   └── sampling.py        # greedy / temperature / top-k
@@ -180,7 +182,10 @@ python scripts/generate.py --engine xgrammar --query "What's the weather in Pitt
 python scripts/generate.py --engine none                     # unconstrained, for comparison
 python scripts/generate.py --model hf --device cpu           # PyTorch reference model
 
-# engine microbenchmark (no model): compile time + per-step mask latency
+# Stage 3 request stream: compile / time-to-first-mask over static or dynamic tool sets
+python scripts/bench_compile.py --n-tools 1 4 16 32 --overlap low high --mode static dynamic
+
+# engine microbenchmark (no model): compile time + per-step mask latency (--format json|tags)
 python scripts/bench_mask.py --engines xgrammar --tokenizers gpt2 llama3 \
     --tools demo synthetic:16:nested:high bfcl:multiple:32 --out results/mask.jsonl
 # ... with bit-exact differential checking against official XGrammar
@@ -254,6 +259,15 @@ sbatch scripts/slurm/test_gpu.sh     # + CUDA / fused-kernel parity and hw4 Mini
   and requests. Optional extension: LRU vs. compile-cost-aware eviction.
 - Measure time-to-first-constrained-token, compile time, cache hit rate, and
   memory vs. #tools (1/4/16/32) × overlap (low/medium/high) × static vs. dynamic tool sets.
+- **✅ Done (2026-10-21).** Content-addressed rules + a `(position, FOLLOW)` store
+  shared across schemas and requests (FOLLOW widened to the standard JSON follow
+  set), a whole-grammar LRU, per-tool JIT, and TagDispatch (`Dispatch` IR element,
+  Aho–Corasick trigger automaton) matching XGrammar's structural tags. Whitespace
+  is inlined (`Repeat`) and step() is memoized during classification.
+  Warm time to first mask: static 0.1–2.3 ms (= XGrammar's compiler cache),
+  dynamic 8–79 ms (5–20× faster than recompiling, ~2× XGrammar at 32 tools,
+  with a 0.1–0.2 MB store vs 10–14 MB). See
+  [results](results/2026-10-21_stage3_toolgrammar/README.md).
 
 ### Integration and profiling (continuous) · Zhanqiu
 - MiniTorch integration: already in place (`model/`, `decoding/`).

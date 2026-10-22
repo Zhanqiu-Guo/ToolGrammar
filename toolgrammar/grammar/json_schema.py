@@ -1,7 +1,9 @@
-"""Stage 1: JSON Schema subset -> grammar IR.
+"""Stage 1 (+ Stage 3 sharing): JSON Schema subset -> grammar IR.
 
-Generates the same *language* as XGrammar 0.2.8 ``compile_json_schema(...,
-any_whitespace=False)`` (strict mode) for the supported subset; see
+Generates the same *language* as XGrammar 0.2.8 ``compile_json_schema`` (strict
+mode) for the supported subset, with ``any_whitespace=False`` (separators exactly
+``", "`` / ``": "``) or ``any_whitespace=True`` (``[ \\n\\r\\t]*`` around every
+structural character, as XGrammar uses inside structural tags); see
 ``docs/xgrammar_reference.md``. Masks are therefore bit-identical, which
 ``tests/test_engine_conformance.py`` checks.
 
@@ -12,41 +14,89 @@ optional properties skippable, no additional properties), ``items``, ``enum``,
 ``object`` without ``properties`` (any JSON object). Value constraints
 (``minimum``, ``pattern``, ``maxLength``, ...) are rejected; the workload
 normalizer strips them before both engines see the schema.
+
+**Content addressing (Stage 3).** Every rule is named after a hash of the
+canonical sub-schema it encodes, so compiling into a shared ``Grammar`` reuses
+the existing rules for any fragment seen before (in another tool, schema, or
+request). Identical fragments then have identical grammar positions, which is
+what lets the mask cache be shared across schemas.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Dict, List
+from typing import Any, Dict, Optional
 
-from .ir import CharClass, Grammar, Lit, Ref, char_class
+from .ir import CharClass, Grammar, Lit, Ref, Repeat, char_class
 
 SUPPORTED_TYPES = ("object", "array", "string", "integer", "number", "boolean", "null")
 _IGNORED_KEYS = {"type", "properties", "required", "items", "enum", "const", "anyOf", "oneOf",
                  "additionalProperties", "description", "title", "default", "$schema", "examples"}
-
-COMMA = Lit(b", ")
-COLON = Lit(b": ")
+_SEMANTIC_KEYS = ("type", "properties", "required", "items", "enum", "const", "anyOf", "oneOf")
+WS = Repeat(char_class(" \n\r\t"))      # inlined [ \n\r\t]* (see ir.Repeat)
 
 
 def json_literal(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, separators=(", ", ": ")).encode("utf-8")
 
 
+def canonical(schema: Any) -> str:
+    """Canonical text of the parts of a schema that affect the language.
+
+    Property order is kept (it changes the language); ``required`` is a set.
+    """
+    if isinstance(schema, dict):
+        out = {}
+        for k in _SEMANTIC_KEYS:
+            if k not in schema:
+                continue
+            v = schema[k]
+            if k == "properties":
+                v = [[name, json.loads(canonical(sub))] for name, sub in v.items()]
+            elif k == "required":
+                v = sorted(v)
+            elif k in ("items",):
+                v = json.loads(canonical(v))
+            elif k in ("anyOf", "oneOf"):
+                v = [json.loads(canonical(x)) for x in v]
+            out[k] = v
+        return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+
+
 class SchemaCompiler:
-    def __init__(self):
-        self.g = Grammar()
-        self._counter = 0
+    def __init__(self, grammar: Optional[Grammar] = None, any_whitespace: bool = False):
+        self.g = grammar if grammar is not None else Grammar()
+        self.ws_mode = any_whitespace
+        self.sfx = "_ws" if any_whitespace else ""
+
+    def compile_root(self, schema: Dict[str, Any]) -> int:
+        """Compile ``schema`` into the (possibly shared) grammar; return its root rule id."""
+        return self.value(schema).rule
 
     def compile(self, schema: Dict[str, Any]) -> Grammar:
-        root = self.g.declare("root")
-        self.g.define("root", [(self.value(schema, "root_v"),)])
-        self.g.root = root
+        self.g.root = self.compile_root(schema)
         return self.g
 
-    def _fresh(self, hint: str) -> str:
-        self._counter += 1
-        return f"{hint}_{self._counter}"
+    # separators ----------------------------------------------------------------
+    def ws(self) -> tuple:
+        if not self.ws_mode:
+            return ()
+        return (WS,)
+
+    def comma(self) -> tuple:
+        return self.ws() + (Lit(b","),) + self.ws() if self.ws_mode else (Lit(b", "),)
+
+    def colon(self) -> tuple:
+        return self.ws() + (Lit(b":"),) + self.ws() if self.ws_mode else (Lit(b": "),)
+
+    def _open_close(self, o: bytes, c: bytes) -> tuple:
+        """Alternative for an empty container: "{}" or "{" ws "}"."""
+        return (Lit(o),) + self.ws() + (Lit(c),) if self.ws_mode else (Lit(o + c),)
 
     # basic JSON building blocks (shared, defined once) -------------------------
     def basic_string(self) -> Ref:
@@ -89,39 +139,52 @@ class SchemaCompiler:
 
     def basic_any(self) -> Ref:
         g = self.g
-        if not g.has("basic_any"):
-            any_ = g.declare("basic_any")
+        name = "basic_any" + self.sfx
+        if not g.has(name):
+            any_ = g.declare(name)
             s = self.basic_string()
-            items = g.star("basic_array_items", Ref(g.define("basic_array_item", [(COMMA, Ref(any_))])))
-            g.define("basic_array", [(Lit(b"["), Ref(any_), items, Lit(b"]")), (Lit(b"[]"),)])
-            props = g.star("basic_object_props", Ref(g.define("basic_object_prop", [(COMMA, s, COLON, Ref(any_))])))
-            g.define("basic_object", [(Lit(b"{"), s, COLON, Ref(any_), props, Lit(b"}")), (Lit(b"{}"),)])
-            g.define("basic_any", [(self.basic_number(),), (s,), (Lit(b"true"),), (Lit(b"false"),),
-                                   (Lit(b"null"),), (g.ref("basic_array"),), (g.ref("basic_object"),)])
-        return g.ref("basic_any")
+            items = g.star("basic_array_items" + self.sfx,
+                           Ref(g.define("basic_array_item" + self.sfx, [self.comma() + (Ref(any_),)])))
+            g.define("basic_array" + self.sfx, [
+                (Lit(b"["),) + self.ws() + (Ref(any_), items) + self.ws() + (Lit(b"]"),),
+                self._open_close(b"[", b"]")])
+            prop = g.define("basic_object_prop" + self.sfx, [self.comma() + (s,) + self.colon() + (Ref(any_),)])
+            props = g.star("basic_object_props" + self.sfx, Ref(prop))
+            g.define("basic_object" + self.sfx, [
+                (Lit(b"{"),) + self.ws() + (s,) + self.colon() + (Ref(any_), props) + self.ws() + (Lit(b"}"),),
+                self._open_close(b"{", b"}")])
+            g.define(name, [(self.basic_number(),), (s,), (Lit(b"true"),), (Lit(b"false"),),
+                            (Lit(b"null"),), (g.ref("basic_array" + self.sfx),), (g.ref("basic_object" + self.sfx),)])
+        return g.ref(name)
 
     # schema -> rule -------------------------------------------------------------
-    def value(self, schema: Dict[str, Any], hint: str) -> Ref:
+    def value(self, schema: Dict[str, Any]) -> Ref:
         if not isinstance(schema, dict):
             raise ValueError(f"unsupported schema: {schema!r}")
         unsupported = set(schema) - _IGNORED_KEYS
         if unsupported:
             raise NotImplementedError(f"unsupported JSON Schema keywords: {sorted(unsupported)}")
         g = self.g
+        key = _digest(canonical(schema) + self.sfx)
         if "const" in schema:
-            return Ref(g.define(self._fresh(hint + "_const"), [(Lit(json_literal(schema["const"])),)]))
+            return Ref(g.define(f"const_{key}", [(Lit(json_literal(schema["const"])),)]))
         if "enum" in schema:
-            return Ref(g.define(self._fresh(hint + "_enum"), [(Lit(json_literal(v)),) for v in schema["enum"]]))
-        for key in ("anyOf", "oneOf"):
-            if key in schema:
-                alts = [(self.value(s, f"{hint}_case{i}"),) for i, s in enumerate(schema[key])]
-                return Ref(g.define(self._fresh(hint + "_" + key), alts))
+            return Ref(g.define(f"enum_{key}", [(Lit(json_literal(v)),) for v in schema["enum"]]))
+        for kw in ("anyOf", "oneOf"):
+            if kw in schema:
+                name = f"anyof_{key}"
+                if not g.has(name):
+                    alts = [(self.value(s),) for s in schema[kw]]
+                    g.define(name, alts)
+                return g.ref(name)
         t = schema.get("type")
         if isinstance(t, list):
-            alts = [(self.value({**schema, "type": x}, f"{hint}_{x}"),) for x in t]
-            return Ref(g.define(self._fresh(hint + "_types"), alts))
+            name = f"types_{key}"
+            if not g.has(name):
+                g.define(name, [(self.value({**schema, "type": x}),) for x in t])
+            return g.ref(name)
         if t is None:
-            return self.object(schema, hint) if "properties" in schema else self.basic_any()
+            return self.object(schema, key) if "properties" in schema else self.basic_any()
         if t not in SUPPORTED_TYPES:
             raise NotImplementedError(f"unsupported type {t!r}")
         if t == "string":
@@ -135,47 +198,48 @@ class SchemaCompiler:
         if t == "null":
             return Ref(g.define("basic_null", [(Lit(b"null"),)]))
         if t == "array":
-            return self.array(schema, hint)
-        return self.object(schema, hint)
+            return self.array(schema, key)
+        return self.object(schema, key)
 
-    def array(self, schema: Dict[str, Any], hint: str) -> Ref:
+    def array(self, schema: Dict[str, Any], key: str) -> Ref:
         g = self.g
         if "items" not in schema:
             self.basic_any()
-            return g.ref("basic_array")
-        item = self.value(schema["items"], hint + "_item")
-        name = self._fresh(hint + "_array")
-        rest = g.star(name + "_rest", Ref(g.define(name + "_next", [(COMMA, item)])))
-        return Ref(g.define(name, [(Lit(b"["), item, rest, Lit(b"]")), (Lit(b"[]"),)]))
+            return g.ref("basic_array" + self.sfx)
+        name = f"array_{key}"
+        if g.has(name):
+            return g.ref(name)
+        item = self.value(schema["items"])
+        rest = g.star(name + "_rest", Ref(g.define(name + "_next", [self.comma() + (item,)])))
+        return Ref(g.define(name, [(Lit(b"["),) + self.ws() + (item, rest) + self.ws() + (Lit(b"]"),),
+                                   self._open_close(b"[", b"]")]))
 
-    def object(self, schema: Dict[str, Any], hint: str) -> Ref:
+    def object(self, schema: Dict[str, Any], key: str) -> Ref:
         g = self.g
         if "properties" not in schema:
             self.basic_any()
-            return g.ref("basic_object")
+            return g.ref("basic_object" + self.sfx)
+        name = f"obj_{key}"
+        if g.has(name):
+            return g.ref(name)
         props = list(schema["properties"].items())
         required = set(schema.get("required", []))
-        name = self._fresh(hint + "_obj")
         if not props:
-            return Ref(g.define(name, [(Lit(b"{}"),)]))
+            return Ref(g.define(name, [self._open_close(b"{", b"}")]))
         # part_{i}_{e|n}: properties i.. remain; e = nothing emitted yet, n = something emitted
         parts = {(i, f): g.declare(f"{name}_part{i}{f}") for i in range(len(props) + 1) for f in "en"}
         g.define(f"{name}_part{len(props)}e", [()])
         g.define(f"{name}_part{len(props)}n", [()])
-        for i, (key, sub) in enumerate(props):
-            val = self.value(sub, f"{hint}_{_safe(key)}")
-            kv = (Lit(json_literal(key)), COLON, val)
+        for i, (pkey, sub) in enumerate(props):
+            val = self.value(sub)
+            kv = (Lit(json_literal(pkey)),) + self.colon() + (val,)
             emit_e = kv + (Ref(parts[i + 1, "n"]),)
-            emit_n = (COMMA,) + kv + (Ref(parts[i + 1, "n"]),)
-            skip = key not in required
+            emit_n = self.comma() + kv + (Ref(parts[i + 1, "n"]),)
+            skip = pkey not in required
             g.define(f"{name}_part{i}e", [emit_e] + ([(Ref(parts[i + 1, "e"]),)] if skip else []))
             g.define(f"{name}_part{i}n", [emit_n] + ([(Ref(parts[i + 1, "n"]),)] if skip else []))
-        return Ref(g.define(name, [(Lit(b"{"), Ref(parts[0, "e"]), Lit(b"}"))]))
+        return Ref(g.define(name, [(Lit(b"{"),) + self.ws() + (Ref(parts[0, "e"]),) + self.ws() + (Lit(b"}"),)]))
 
 
-def _safe(key: str) -> str:
-    return key if key.isidentifier() else "k" + hashlib.md5(key.encode()).hexdigest()[:6]
-
-
-def schema_to_grammar(schema: Dict[str, Any]) -> Grammar:
-    return SchemaCompiler().compile(schema)
+def schema_to_grammar(schema: Dict[str, Any], any_whitespace: bool = False) -> Grammar:
+    return SchemaCompiler(any_whitespace=any_whitespace).compile(schema)

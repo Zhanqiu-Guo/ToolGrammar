@@ -23,6 +23,8 @@ def main():
     p.add_argument("--no-fused", action="store_true", help="disable hw4 fused softmax/layernorm kernels")
     p.add_argument("--engine", default="xgrammar", help="none | xgrammar | naive | cached | toolgrammar")
     p.add_argument("--tools", default="demo")
+    p.add_argument("--format", default="json", choices=["json", "tags"],
+                   help="json: output is one tool call; tags: free text with <function=NAME>{...}</function>")
     p.add_argument("--query", default="What's the weather in Pittsburgh in celsius?")
     p.add_argument("--max-new-tokens", type=int, default=128)
     p.add_argument("--temperature", type=float, default=0.0)
@@ -37,14 +39,20 @@ def main():
     matcher = None
     if args.engine != "none":
         engine = get_engine(args.engine, info)
-        compiled = engine.compile_tool_calls(tools)
+        compiled = engine.compile_tool_tags(tools) if args.format == "tags" else engine.compile_tool_calls(tools)
         print(f"compile: {compiled.compile_s * 1e3:.2f} ms")
         matcher = engine.matcher(compiled)
 
     ids = tok.encode(tool_call_prompt(tools, args.query))
     res = generate(model, ids, args.max_new_tokens, info.stop_token_ids, matcher,
                    make_sampler(args.temperature, seed=args.seed), tok)
-    valid, err = validate_tool_call(res.text.strip(), tools)
+    if args.format == "tags":
+        import re
+        calls = re.findall(r"<function=([^>]*)>(.*?)</function>", res.text, flags=re.S)
+        checks = [validate_tool_call(json.dumps({"name": n, "arguments": json.loads(a)}), tools) for n, a in calls]
+        valid, err = all(c[0] for c in checks), "; ".join(c[1] for c in checks if not c[0])
+    else:
+        valid, err = validate_tool_call(res.text.strip(), tools)
     print(res.text)
     print(json.dumps({
         "finish_reason": res.finish_reason, "valid": valid, "error": err,

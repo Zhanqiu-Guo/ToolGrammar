@@ -88,13 +88,27 @@ class NaiveMatcher(GrammarMatcher):
 class NaiveEngine(GrammarEngine):
     name = "naive"
 
+    def __init__(self, tokenizer_info: TokenizerInfo, any_whitespace: bool = False):
+        super().__init__(tokenizer_info)
+        self.any_whitespace = any_whitespace
+
     def compile_json_schema(self, schema: Schema) -> CompiledGrammar:
         import json
 
         t = time.perf_counter()
-        grammar = schema_to_grammar(json.loads(schema) if isinstance(schema, str) else schema)
+        grammar = schema_to_grammar(json.loads(schema) if isinstance(schema, str) else schema,
+                                    any_whitespace=self.any_whitespace)
         parser = Parser(grammar)
         return CompiledGrammar(parser, time.perf_counter() - t)
+
+    def compile_tool_tags(self, tools) -> CompiledGrammar:
+        from .ir import Grammar
+        from .structural_tag import build_tag_grammar
+
+        t = time.perf_counter()
+        g = Grammar()
+        g.root = build_tag_grammar(g, tools)[0]
+        return CompiledGrammar(Parser(g), time.perf_counter() - t)
 
     def matcher(self, compiled: CompiledGrammar) -> GrammarMatcher:
         return NaiveMatcher(compiled.payload, self.tokenizer_info)

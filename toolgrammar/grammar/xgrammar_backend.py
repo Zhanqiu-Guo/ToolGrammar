@@ -63,6 +63,20 @@ class XGrammarEngine(GrammarEngine):
         cg = self.compiler.compile_json_schema(self._schema_str(schema), any_whitespace=self.any_whitespace)
         return CompiledGrammar(cg, time.perf_counter() - t)
 
+    def compile_tool_tags(self, tools) -> CompiledGrammar:
+        import json
+
+        from toolgrammar.workloads.tool_call import normalize_tool
+
+        from .structural_tag import BEGIN, END, TRIGGER
+
+        t = time.perf_counter()
+        tags = [self._xgr.StructuralTagItem(begin=BEGIN.format(name=tool["name"]),
+                                            schema=json.dumps(normalize_tool(tool)["parameters"]), end=END)
+                for tool in tools]
+        cg = self.compiler.compile_structural_tag(tags, [TRIGGER])
+        return CompiledGrammar(cg, time.perf_counter() - t)
+
     def matcher(self, compiled: CompiledGrammar) -> GrammarMatcher:
         return XGrammarMatcher(self._xgr.GrammarMatcher(compiled.payload), self.vocab_size)
 

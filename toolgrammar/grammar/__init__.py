@@ -9,6 +9,7 @@ ENGINES = {
     "cached_lazy": "toolgrammar.grammar.cached:LazyCachedEngine",         # Stage 2 ablation: no precompute
     "cached_noexp": "toolgrammar.grammar.cached:NoExpansionCachedEngine", # Stage 2 ablation: no context expansion
     "toolgrammar": "toolgrammar.grammar.dispatch:ToolGrammarEngine",      # config (4), Stage 3
+    "toolgrammar_eager": "toolgrammar.grammar.dispatch:EagerToolGrammarEngine",  # Stage 3 ablation: no JIT
 }
 
 

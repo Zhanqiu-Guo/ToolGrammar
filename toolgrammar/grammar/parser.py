@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import FrozenSet, Iterable, Optional, Tuple
 
-from .ir import CharClass, Grammar, Lit, Ref
+from .ir import CharClass, Dispatch, Grammar, Lit, Ref, Repeat
 
 ACCEPT = ("ACCEPT",)
 # Stage 2: a frame whose caller is unknown has parent CONTEXT. Completing it yields the
@@ -41,9 +41,10 @@ for _b in range(0xF0, 0xF5):
 
 
 class Parser:
-    def __init__(self, grammar: Grammar):
+    def __init__(self, grammar: Grammar, root: Optional[int] = None):
         self.g = grammar
-        self.seqs = grammar.rules
+        self.seqs = grammar.rules          # shared list: rules added to the grammar later are visible
+        self.root = grammar.root if root is None else root
 
     # --- epsilon closure -------------------------------------------------------
     def _expand(self, rule: int, alt: int, pos: int, parent, out: set, seen: set) -> None:
@@ -63,21 +64,29 @@ class Parser:
             pos += 1
         el = seq[pos]
         if type(el) is Ref:
-            child_parent = parent if pos == len(seq) - 1 else (rule, alt, pos, 0, parent)
-            key = (el.rule, child_parent)
-            if key in seen:
-                return
-            seen.add(key)
-            for a in range(len(seqs[el.rule])):
-                self._expand(el.rule, a, 0, child_parent, out, seen)
+            self._enter(el.rule, rule, alt, pos, parent, out, seen)
+        elif type(el) is Dispatch or type(el) is Repeat:
+            out.add((rule, alt, pos, 0, parent))            # Dispatch: trigger automaton at state 0
+            self._expand(rule, alt, pos + 1, parent, out, seen)   # both may match the empty string
         else:
             out.add((rule, alt, pos, 0, parent))
+
+    def _enter(self, target: int, rule: int, alt: int, pos: int, parent, out: set, seen: set) -> None:
+        """Expand ``target`` as called from element ``pos`` (tail call if it is the last element)."""
+        seq = self.seqs[rule][alt]
+        child_parent = parent if pos == len(seq) - 1 else (rule, alt, pos, 0, parent)
+        key = (target, child_parent)
+        if key in seen:
+            return
+        seen.add(key)
+        for a in range(len(self.seqs[target])):
+            self._expand(target, a, 0, child_parent, out, seen)
 
     def initial_state(self) -> State:
         out: set = set()
         seen: set = set()
-        for a in range(len(self.seqs[self.g.root])):
-            self._expand(self.g.root, a, 0, None, out, seen)
+        for a in range(len(self.seqs[self.root])):
+            self._expand(self.root, a, 0, None, out, seen)
         return frozenset(out)
 
     # --- one byte --------------------------------------------------------------
@@ -96,6 +105,21 @@ class Parser:
                         out.add((rule, alt, pos, sub + 1, parent))
                     else:
                         self._expand(rule, alt, pos + 1, parent, out, seen)
+                continue
+            if type(el) is Repeat:
+                if byte < 0x80 and el.cls.contains(byte):
+                    out.add(c)                              # stay in the repetition ...
+                    self._expand(rule, alt, pos + 1, parent, out, seen)   # ... or leave it
+                continue
+            if type(el) is Dispatch:
+                ac = el.automaton
+                nxt = ac.delta[sub][byte]
+                trig = ac.final[nxt]
+                if trig >= 0:                               # trigger completed: must dispatch
+                    self._enter(el.targets[trig], rule, alt, pos, parent, out, seen)
+                else:
+                    out.add((rule, alt, pos, nxt, parent))
+                    self._expand(rule, alt, pos + 1, parent, out, seen)
                 continue
             # CharClass
             if sub == 0:

@@ -126,3 +126,29 @@ the device across ops.
 | [mod] | `scripts/slurm/bench.sh` | runs the end-to-end benchmark for all engines (demo + BFCL) and a profile into `$OUT` |
 | [mod] | `scripts/bench_e2e.py` | records `finish_reasons` (`stop` / `length` / `grammar_error`) | two BFCL outputs were invalid only because they hit `--max-new-tokens` |
 | [new] | `results/2026-10-21_e2e_after_minitorch_fix/` | unconstrained / naive / cached / XGrammar end to end on GPT-2 |
+
+## 6. Stage 3 — ToolGrammar engine (sharing, per-tool JIT, TagDispatch)
+
+All three mechanisms keep masks bit-identical to XGrammar: JSON mode is checked
+against `compile_json_schema`, tag mode against `compile_structural_tag`
+(`tests/test_dispatch.py`, `tests/test_engine_conformance.py`).
+
+| | File | Change | Why |
+|---|---|---|---|
+| [mod] | `toolgrammar/grammar/json_schema.py` | **content-addressed rules**: every rule is named after a hash of its canonical sub-schema (`canonical()`: semantic keys only, property order kept, `required` as a set), and compiles into an optional shared `Grammar` | identical fragments across tools, schemas and requests become the same rules, so their cache entries can be shared |
+| [mod] | `toolgrammar/grammar/json_schema.py` | `any_whitespace=True` mode: `[ \n\r\t]*` around structural characters, same placement as XGrammar | XGrammar uses it inside structural tags; language-fuzzed against XGrammar in both modes |
+| [mod] | `toolgrammar/grammar/ir.py` | `Repeat(CharClass)`: inline zero-or-more (used for whitespace) | a separate `ws` rule left 2,652 tokens context-dependent per whitespace position (FOLLOW = anything); inlining fixed tag-mode p99 22.9 ms → 0.35 ms |
+| [mod] | `toolgrammar/grammar/ir.py` | `Dispatch(triggers, targets)` + `TriggerAutomaton` (Aho–Corasick DFA): XGrammar `TagDispatch` semantics (free text of any bytes; a completed trigger must dispatch; free text may end anywhere) | structural-tag tool calling |
+| [mod] | `toolgrammar/grammar/ir.py` | `reachable()`; `first_follow(g, root)` limited to rules reachable from `root`; FIRST/FOLLOW handle `Repeat` and `Dispatch` | per-grammar FOLLOW sets in a shared rule table |
+| [mod] | `toolgrammar/grammar/parser.py` | `Parser(grammar, root)`; `_enter()` shared by `Ref` and `Dispatch`; stepping for `Repeat` / `Dispatch` | shared rule table with many roots; new elements |
+| [mod] | `toolgrammar/grammar/cached.py` | split into `MaskStore` (entries keyed by (position, FOLLOW), shareable) and `MaskCache` (per-grammar view: root, FOLLOW, hits); `step()` memoized inside the classification DFS; `Dispatch` positions = trigger-automaton states | sharing across grammars; compile time 590 → 248 ms (JSON), 2.9 → 1.4 s (tags) |
+| [new] | `toolgrammar/grammar/dispatch.py` | `ToolGrammarEngine`: one content-addressed grammar plus one `MaskStore` per engine (cross-schema / cross-request reuse); FOLLOW widened to the standard JSON follow set when contained in it, so string/number entries are shared by every grammar; policies `jit` (envelope at compile time, a tool's argument positions on first entry into that tool, found by walking the stack), `eager`, `lazy`; `compile_tool_tags`. `toolgrammar_eager` ablation | Stage 3 |
+| [mod] | `toolgrammar/grammar/dispatch.py` | whole-grammar LRU cache (128 entries, keyed by the canonical tool list; evicting it keeps the fragment store) | static tool sets: warm compile 2–27 ms → 0.1–2.3 ms, like XGrammar's compiler cache |
+| [new] | `toolgrammar/grammar/structural_tag.py` | tag grammar `text ::= TagDispatch("<function=" → group)`, `wrap_k ::= tag_k text`, content-addressed `tag_k ::= "name>" args "</function>"` | same format as XGrammar structural tags |
+| [mod] | `toolgrammar/grammar/{base,naive,cached,xgrammar_backend}.py` | `compile_tool_tags()` on every engine (XGrammar via `compile_structural_tag`); `any_whitespace` engine option | differential testing of tag mode |
+| [mod] | `toolgrammar/workloads/instances.py` | `random_tagged_text()`: free text with tricky partial triggers + tagged calls | tag-mode traces |
+| [mod] | `scripts/generate.py`, `scripts/bench_mask.py` | `--format json|tags` | tag-mode generation and mask benchmark |
+| [new] | `scripts/bench_compile.py` | request-stream benchmark: #tools × overlap × static/dynamic; cold/warm compile, time to first mask, total grammar time | Stage 3 evaluation |
+| [new] | `tests/test_dispatch.py` | shared-engine sequences vs XGrammar (both whitespace modes), reuse across requests, JIT warms only the selected tool, widened FOLLOW ⊇ exact, jit = eager = lazy masks, tag mode vs XGrammar (GPT-2 / Llama-3), free-text semantics | |
+| [mod] | `tests/test_json_schema.py` | fuzzing in both whitespace modes; root is now content-addressed | |
+| [new] | `results/2026-10-21_stage3_toolgrammar/` | request-stream compile benchmark (GPT-2 full grid, Llama-3 subset), tag- and JSON-mode mask latency | |
