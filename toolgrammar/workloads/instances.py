@@ -27,7 +27,7 @@ def random_instance(schema: Dict[str, Any], rng: random.Random, depth: int = 0) 
     t = schema.get("type")
     if isinstance(t, list):
         t = rng.choice(t)
-    if t == "object" or "properties" in schema:
+    if t == "object" or "properties" in schema or "additionalProperties" in schema:
         required = set(schema.get("required", []))
         return {k: random_instance(v, rng, depth + 1)
                 for k, v in schema.get("properties", {}).items()

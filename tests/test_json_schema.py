@@ -13,7 +13,7 @@ import pytest
 from transformers import AutoTokenizer
 
 from toolgrammar.grammar import TokenizerInfo, get_engine
-from toolgrammar.grammar.json_schema import schema_to_grammar
+from toolgrammar.grammar.json_schema import canonical, json_literal, schema_to_grammar
 from toolgrammar.workloads import load_demo_tools, tool_call_schema
 from toolgrammar.workloads.instances import dumps, random_instance
 
@@ -113,9 +113,49 @@ def test_language_matches_xgrammar(engines, name):
         check_same_language(engines, EDGE_SCHEMAS["primitives"], prefix + bad + b'", "i": 1, "n": 1}')
 
 
+def accepts(engines, schema, data: bytes) -> bool:
+    naive, _, byte_tok, stop = engines
+    m = naive.matcher(naive.compile_json_schema(schema))
+    return all(m.accept_token(byte_tok[b]) for b in data) and m.accept_token(stop)
+
+
+# XGrammar writes enum/const values compactly, doubles as %.17g, ints beyond int64 as doubles, DEL as \u007f
+LITERALS = [0.1, 1.0, 1e-7, -0.0, 2.5, 2 ** 63, -2 ** 63, 12345678901234567890, True, None,
+            "x\x7fy/", 'q"t', [1, 2], {"b": 1, "a": [None, "x"]}]
+
+
+@pytest.mark.parametrize("value", LITERALS, ids=repr)
+def test_enum_literals_match_xgrammar(engines, value):
+    for schema in ({"enum": [value, "other"]}, {"const": value}):
+        for text in {json_literal(value).decode(), json.dumps(value, ensure_ascii=False), dumps(value)}:
+            check_same_language(engines, schema, text.encode("utf-8"))
+        assert accepts(engines, schema, json_literal(value))
+
+
+def test_objects_without_properties_match_xgrammar(engines):
+    closed = [{"type": "object", "required": ["a"]}, {"type": "object", "additionalProperties": False},
+              {"additionalProperties": False}, {"type": "object", "properties": {}, "additionalProperties": False}]
+    for schema in closed + [{"type": "object"}, {"required": ["a"]}]:
+        for text in ["{}", "{ }", '{"a": 1}', "[]", '"s"']:
+            check_same_language(engines, schema, text.encode())
+    assert all(accepts(engines, s, b"{}") and not accepts(engines, s, b'{"a": 1}') for s in closed)
+    assert accepts(engines, {"type": "object"}, b'{"a": 1}') and accepts(engines, {"required": ["a"]}, b'"s"')
+
+
 def test_unsupported_keywords_rejected():
     with pytest.raises(NotImplementedError):
         schema_to_grammar({"type": "integer", "minimum": 3})
+    for ap in (True, {"type": "string"}):
+        with pytest.raises(NotImplementedError):
+            schema_to_grammar({"type": "object", "properties": {"a": {}}, "additionalProperties": ap})
+    for empty in ({"enum": []}, {"anyOf": []}, {"type": []}):
+        with pytest.raises(ValueError):
+            schema_to_grammar(empty)
+
+
+def test_canonical_distinguishes_closed_objects():
+    # {"type": "object"} is any object, with additionalProperties: false only {}; content addresses must differ
+    assert canonical({"type": "object"}) != canonical({"type": "object", "additionalProperties": False})
 
 
 def test_grammar_prints():

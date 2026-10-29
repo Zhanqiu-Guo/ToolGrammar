@@ -13,6 +13,7 @@ from both implementations and from XGrammar.
 from __future__ import annotations
 
 import time
+import weakref
 from typing import Any, Dict, List
 
 import numpy as np
@@ -37,11 +38,12 @@ _VOCABS: Dict[int, Any] = {}
 
 
 def get_vocab(info: TokenizerInfo):
-    """One C++ Vocab (bytes + trie) per tokenizer."""
+    """One C++ Vocab (bytes + trie) per tokenizer (dropped when ``info`` is freed, as in ``get_trie``)."""
     key = id(info)
     if key not in _VOCABS:
         excluded = sorted(set(info.special_token_ids))
         _VOCABS[key] = _core().Vocab(list(info.decoded_vocab), excluded, list(info.stop_token_ids))
+        weakref.finalize(info, _VOCABS.pop, key, None)
     return _VOCABS[key]
 
 

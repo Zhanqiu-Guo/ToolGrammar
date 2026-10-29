@@ -11,9 +11,11 @@ Supported: ``type`` (object / array / string / integer / number / boolean /
 null, or a list of them), ``properties`` + ``required`` (declaration order,
 optional properties skippable, no additional properties), ``items``, ``enum``,
 ``const``, ``anyOf`` / ``oneOf``, untyped values (any JSON value), and an
-``object`` without ``properties`` (any JSON object). Value constraints
-(``minimum``, ``pattern``, ``maxLength``, ...) are rejected; the workload
-normalizer strips them before both engines see the schema.
+``object`` without ``properties`` (any JSON object, or only ``{}`` if it has
+``required`` or ``additionalProperties``, as in XGrammar). Value constraints
+(``minimum``, ``pattern``, ``maxLength``, ...) and ``additionalProperties``
+other than ``false`` are rejected; the workload normalizer strips the former
+before both engines see the schema.
 
 **Content addressing (Stage 3).** Every rule is named after a hash of the
 canonical sub-schema it encodes, so compiling into a shared ``Grammar`` reuses
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from typing import Any, Dict, Optional
 
 from .ir import CharClass, Grammar, Lit, Ref, Repeat, char_class
@@ -32,12 +35,31 @@ from .ir import CharClass, Grammar, Lit, Ref, Repeat, char_class
 SUPPORTED_TYPES = ("object", "array", "string", "integer", "number", "boolean", "null")
 _IGNORED_KEYS = {"type", "properties", "required", "items", "enum", "const", "anyOf", "oneOf",
                  "additionalProperties", "description", "title", "default", "$schema", "examples"}
-_SEMANTIC_KEYS = ("type", "properties", "required", "items", "enum", "const", "anyOf", "oneOf")
+_SEMANTIC_KEYS = ("type", "properties", "required", "items", "enum", "const", "anyOf", "oneOf",
+                  "additionalProperties")
 WS = Repeat(char_class(" \n\r\t"))      # inlined [ \n\r\t]* (see ir.Repeat)
 
 
 def json_literal(value: Any) -> bytes:
-    return json.dumps(value, ensure_ascii=False, separators=(", ", ": ")).encode("utf-8")
+    """``value`` serialized as XGrammar writes enum/const values and property names:
+    compact separators, DEL escaped, integers outside int64 and all floats as ``%.17g``."""
+    return _literal(value).encode("utf-8")
+
+
+def _literal(v: Any) -> str:
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False).replace("\x7f", "\\u007f")
+    if v is None or isinstance(v, bool):
+        return json.dumps(v)
+    if isinstance(v, int) and -2 ** 63 <= v < 2 ** 63:
+        return str(v)
+    if isinstance(v, (int, float)) and math.isfinite(v):
+        return format(float(v), ".17g")
+    if isinstance(v, list):
+        return "[" + ",".join(_literal(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{" + ",".join(_literal(k) + ":" + _literal(x) for k, x in v.items()) + "}"
+    raise ValueError(f"not a JSON value: {v!r}")
 
 
 def canonical(schema: Any) -> str:
@@ -164,6 +186,11 @@ class SchemaCompiler:
         unsupported = set(schema) - _IGNORED_KEYS
         if unsupported:
             raise NotImplementedError(f"unsupported JSON Schema keywords: {sorted(unsupported)}")
+        if schema.get("additionalProperties", False) is not False:
+            raise NotImplementedError("only additionalProperties: false (or absent) is supported")
+        for kw in ("enum", "anyOf", "oneOf", "type"):
+            if schema.get(kw) == []:
+                raise ValueError(f"empty {kw!r} list")
         g = self.g
         key = _digest(canonical(schema) + self.sfx)
         if "const" in schema:
@@ -184,7 +211,8 @@ class SchemaCompiler:
                 g.define(name, [(self.value({**schema, "type": x}),) for x in t])
             return g.ref(name)
         if t is None:
-            return self.object(schema, key) if "properties" in schema else self.basic_any()
+            is_object = "properties" in schema or "additionalProperties" in schema
+            return self.object(schema, key) if is_object else self.basic_any()
         if t not in SUPPORTED_TYPES:
             raise NotImplementedError(f"unsupported type {t!r}")
         if t == "string":
@@ -216,13 +244,13 @@ class SchemaCompiler:
 
     def object(self, schema: Dict[str, Any], key: str) -> Ref:
         g = self.g
-        if "properties" not in schema:
+        if not {"properties", "required", "additionalProperties"} & set(schema):
             self.basic_any()
             return g.ref("basic_object" + self.sfx)
         name = f"obj_{key}"
         if g.has(name):
             return g.ref(name)
-        props = list(schema["properties"].items())
+        props = list(schema.get("properties", {}).items())
         required = set(schema.get("required", []))
         if not props:
             return Ref(g.define(name, [self._open_close(b"{", b"}")]))

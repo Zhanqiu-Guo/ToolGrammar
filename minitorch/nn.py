@@ -52,12 +52,14 @@ def avgpool2d(input: Tensor, kernel: Tuple[int, int]) -> Tensor:
     x, new_height, new_width = tile(input, kernel)
     return x.mean(dim=4).view(batch, channel, new_height, new_width)
 
+max_reduce = FastOps.reduce(operators.max, -1e9)
 if numba.cuda.is_available():
     # max_reduce = CudaOps.reduce(operators.max, -1e9)
-    from minitorch.cuda_kernel_ops import CudaKernelOps
-    max_reduce = CudaKernelOps.reduce(operators.max, -1e9)
-else:
-    max_reduce = FastOps.reduce(operators.max, -1e9)
+    try:
+        from minitorch.cuda_kernel_ops import CudaKernelOps
+        max_reduce = CudaKernelOps.reduce(operators.max, -1e9)
+    except OSError:  # GPU present but kernels not built (./compile_cuda.sh): stay on CPU
+        pass
 
 
 def argmax(input: Tensor, dim: int) -> Tensor:

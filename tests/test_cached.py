@@ -1,10 +1,12 @@
 """Stage 2 adaptive token-mask cache: internal invariants (masks vs XGrammar are
 covered by test_engine_conformance.py)."""
+import gc
+
 import numpy as np
 import pytest
 from transformers import AutoTokenizer
 
-from toolgrammar.grammar import TokenizerInfo, get_engine
+from toolgrammar.grammar import TokenizerInfo, get_engine, vocab_trie
 from toolgrammar.grammar.vocab_trie import get_trie
 from toolgrammar.workloads import load_demo_tools
 
@@ -22,6 +24,18 @@ def test_trie_ranges(info):
     # tokens under a child node share its first byte
     for b, child in list(trie.root.children.items())[:20]:
         assert all(info.decoded_vocab[t][0] == b for t in trie.order[child.lo:child.hi])
+
+
+def test_trie_cache_released_with_tokenizer_info():
+    # the cache is keyed by id(); a stale entry would hand a later TokenizerInfo at the
+    # same address another tokenizer's trie
+    small = TokenizerInfo([b"a", b"ab", b"b", b""], [3], [3])
+    key = id(small)
+    assert get_trie(small).order.tolist() == [0, 1, 2]
+    assert key in vocab_trie._CACHE
+    del small
+    gc.collect()
+    assert key not in vocab_trie._CACHE
 
 
 def test_entries_partition_vocab(info):

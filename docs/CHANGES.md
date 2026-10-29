@@ -199,3 +199,18 @@ and tool maps stay in Python.
 | [new] | `scripts/slurm/e2e_repeats.sh`, `results/2026-10-22_full_eval/run_cpu.sh` | the full evaluation (GPU and CPU parts) | |
 | [new] | `results/2026-10-22_full_eval/` | full evaluation results | |
 | [mod] | `reports/midterm/main.tex` | updated with the full evaluation: infrastructure note (PSC instead of the proposal's RTX 5080), means over 3 repeats, full grid, hit rates, dispatch ablation (micro + end to end), revised remaining work | |
+
+## 10. Review fixes (2026-10-29)
+
+Found in a code review. None of them changes the grammar of any benchmark workload
+(demo, synthetic and BFCL schemas are normalized: string enums, closed objects with
+`properties`), so the reported results are unaffected.
+
+| | File | Bug | Fix |
+|---|---|---|---|
+| [fix] | `toolgrammar/grammar/vocab_trie.py` `get_trie`, `toolgrammar/grammar/cpp.py` `get_vocab` | caches keyed by `id(tokenizer_info)` outlived the object, so a new `TokenizerInfo` at a reused address could get another tokenizer's trie (seen 1 in 12 times for GPT-2 → Llama-3; the C++ matcher then left every token ≥ 50,272 allowed) | `weakref.finalize` drops the entry when the `TokenizerInfo` is freed (as `register_persistent` does for device copies); tests `test_trie_cache_released_with_tokenizer_info`, `test_cpp_vocab_released_with_tokenizer_info` |
+| [fix] | `toolgrammar/grammar/json_schema.py` `json_literal` | enum/const values serialized with `json.dumps`, but XGrammar writes floats as `%.17g` (`0.1` → `0.10000000000000001`, `1.0` → `1`), integers outside int64 as doubles, containers without spaces, and DEL as `\u007f` | serialize like XGrammar; `test_enum_literals_match_xgrammar` (byte-level, both whitespace modes) |
+| [fix] | `toolgrammar/grammar/json_schema.py` | `additionalProperties: true` / a schema was silently treated as `false`; an object with `required` or `additionalProperties: false` but no `properties` accepted any object (XGrammar: only `{}`); `enum: []`, `anyOf: []`, `type: []` compiled to a rule matching nothing | raise `NotImplementedError` / `ValueError`; such objects compile to `{}`; `additionalProperties` is part of `canonical()` so `{"type": "object"}` and its closed form get different content addresses; `random_instance` follows the same rule; tests `test_objects_without_properties_match_xgrammar`, `test_unsupported_keywords_rejected`, `test_canonical_distinguishes_closed_objects` |
+| [fix] | `minitorch/fast_ops.py` `matrix_multiply` | the >3-D path (section 0) only handled identical batch dims; e.g. `(2,3,4,5) @ (1,3,5,6)` or a 2-D/3-D operand against a 4-D one fell through to the 3-D kernel and gave wrong results (GPT-2 is unaffected: its 4-D matmuls have equal batch dims) | broadcast the batch dims first; `tests/minitorch/test_fast_matmul.py` (CPU, vs NumPy) |
+| [fix] | `minitorch/nn.py` | on a GPU machine without `./compile_cuda.sh`, `import minitorch` failed (`max_reduce` loads the CUDA kernels at import), so the README's CPU test command errored at collection | fall back to the CPU reduce when the kernels are missing |
+| [mod] | `README.md` | Tests: note which tests skip without `xgrammar`, the C++ core or the CUDA kernels | |

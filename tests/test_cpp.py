@@ -88,3 +88,17 @@ def test_cpp_jit_warms_only_selected_tool(setup):
         assert m.accept_token(t)
     m.allowed_tokens()
     assert eng.stats()["tools_warmed"] == 1
+
+
+def test_cpp_vocab_released_with_tokenizer_info():
+    import gc
+
+    from toolgrammar.grammar import cpp
+
+    small = TokenizerInfo([b"a", b"ab", b"b", b""], [3], [3])
+    key = id(small)
+    cpp.get_vocab(small)
+    assert key in cpp._VOCABS
+    del small
+    gc.collect()
+    assert key not in cpp._VOCABS

@@ -6,6 +6,7 @@ subtree be classified in O(1) when a prefix is rejected.
 """
 from __future__ import annotations
 
+import weakref
 from typing import Dict, List
 
 import numpy as np
@@ -56,7 +57,10 @@ _CACHE: Dict[int, VocabTrie] = {}
 
 
 def get_trie(tokenizer_info: TokenizerInfo) -> VocabTrie:
+    # Keyed by id(); the entry is dropped when the TokenizerInfo is freed, so a new
+    # one allocated at the same address never gets another tokenizer's trie.
     key = id(tokenizer_info)
     if key not in _CACHE:
         _CACHE[key] = VocabTrie(tokenizer_info)
+        weakref.finalize(tokenizer_info, _CACHE.pop, key, None)
     return _CACHE[key]

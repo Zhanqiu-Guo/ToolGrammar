@@ -215,6 +215,9 @@ python -m pytest                     # + MiniTorch GPT-2 on CPU (numba): parity 
 sbatch scripts/slurm/test_gpu.sh     # + CUDA / fused-kernel parity and hw4 MiniTorch CUDA tests
 ```
 
+Tests that need `xgrammar`, the C++ core (`./compile_core.sh`) or the CUDA kernels
+(`./compile_cuda.sh`) are skipped when those are missing; add `-rs` to list the skips.
+
 ---
 
 ## Implementation plan

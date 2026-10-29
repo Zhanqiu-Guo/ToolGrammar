@@ -105,10 +105,14 @@ class FastOps(TensorOps):
             New tensor data
         """
 
-        # >3-D with identical batch dims (e.g. attention's (B, H, T, d)): flatten
-        # the batch dims, since the numba kernel below only handles 3-D.
-        if len(a.shape) > 3 and a.shape[:-2] == b.shape[:-2]:
-            batch = a.shape[:-2]
+        # >3-D (e.g. attention's (B, H, T, d)): broadcast the batch dims, then
+        # flatten them, since the numba kernel below only handles 3-D.
+        if len(a.shape) > 3 or len(b.shape) > 3:
+            batch = tuple(shape_broadcast(a.shape[:-2], b.shape[:-2]))
+            if tuple(a.shape[:-2]) != batch:
+                a = a + a.zeros(batch + tuple(a.shape[-2:]))
+            if tuple(b.shape[:-2]) != batch:
+                b = b + b.zeros(batch + tuple(b.shape[-2:]))
             n = int(np.prod(batch))
             out = FastOps.matrix_multiply(
                 a.contiguous().view(n, a.shape[-2], a.shape[-1]),
