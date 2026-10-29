@@ -29,7 +29,8 @@ compilation) on top of a MiniTorch GPT-2. We compare against the
 
 Stages 1–3 (`naive`, `cached`, `toolgrammar`) are implemented and bit-identical to
 XGrammar, in Python (reference) and C++ (`*_cpp` engines). Every change relative to hw4 is listed in
-[docs/CHANGES.md](docs/CHANGES.md).
+[docs/CHANGES.md](docs/CHANGES.md). Review of 2026-10-29 (report corrections, fixes, open
+items): [docs/HANDOFF.md](docs/HANDOFF.md).
 
 ---
 
