@@ -9,8 +9,10 @@
 # row carries the load and a CPU calibration time, so disturbed rows can be found afterwards.
 #
 # Environment: PY (python), BEFORE (checkout of the code before the compile-time optimizations,
-# for the before/after stages; skipped when unset), EXTERNAL (extra engine specs for the mask
-# benchmark, e.g. "llguidance outlines").
+# for the before/after stages; skipped when unset), EXTERNAL (other engines for the mask
+# benchmark; needs llguidance, outlines-core and lm-format-enforcer), XGR_MAIN_PY (a python
+# whose xgrammar is a build of upstream main, for XGrammar's own JIT compilation; skipped when
+# unset), BFCL_REQUESTS (length of the BFCL stream).
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PY="${PY:-python}"
@@ -18,11 +20,13 @@ OUT="${OUT:-results/final}"
 REPEATS="${REPEATS:-5}"
 E2E_REPEATS="${E2E_REPEATS:-3}"
 MAX_LOAD="${MAX_LOAD:-0.6}"
-EXTERNAL="${EXTERNAL:-}"
+EXTERNAL="${EXTERNAL-llguidance llguidance@forcing=false outlines lmfe}"
+BFCL_REQUESTS="${BFCL_REQUESTS:-1053}"
 export PYTHONWARNINGS=ignore OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false
 mkdir -p "$OUT"
 
 XG1="xgrammar@max_threads=1"
+NOLAZY="toolgrammar_cpp@lazy_tools=false"        # the earlier JIT: grammars compiled up front, classification deferred
 REF="--check-against $XG1"
 
 quiet() {            # wait (up to 10 min) for the machine to be idle
@@ -50,7 +54,7 @@ MASK_TOOLS="demo synthetic:16:nested:medium synthetic:32:enum:low synthetic:32:s
 
 # ---------------------------------------------------------------- mask microbenchmarks (RQ1)
 mask_json() {        # C++ engines and XGrammar, every mask checked against XGrammar
-  $PY scripts/bench_mask.py --engines cached_cpp toolgrammar_cpp toolgrammar_cpp_eager toolgrammar_cpp@prewarm=false $XG1 \
+  $PY scripts/bench_mask.py --engines cached_cpp toolgrammar_cpp $NOLAZY toolgrammar_cpp_eager toolgrammar_cpp@prewarm=false $XG1 \
       $REF --tokenizers gpt2 llama3 --tools $MASK_TOOLS --traces 20 --repeats "$REPEATS" --out "$OUT/mask_json.jsonl"
 }
 mask_python() {      # Python reference engines, with and without context expansion
@@ -74,27 +78,30 @@ mask_dispatch() {    # dispatch ablation: same traces, grammar without name -> a
       --out "$OUT/mask_dispatched.jsonl"
 }
 mask_external() {    # other constrained-decoding engines: different JSON language, so no bit-exact check
-  [ -n "$EXTERNAL" ] || { echo "EXTERNAL not set"; return 0; }
-  $PY scripts/bench_mask.py --engines $EXTERNAL cached_cpp toolgrammar_cpp $XG1 --tokenizers gpt2 llama3 \
-      --tools demo synthetic:16:nested:medium bfcl:multiple:32 --traces 20 --repeats 3 ${EXTERNAL_ARGS:-} \
+  [ -n "$EXTERNAL" ] || { echo "EXTERNAL is empty"; return 0; }
+  # every cell in its own process, so an engine that cannot compile a tool set becomes a row
+  $PY scripts/bench_mask.py --engines $EXTERNAL cached_cpp toolgrammar_cpp toolgrammar_cpp_eager $XG1 --tokenizers gpt2 llama3 \
+      --tools demo synthetic:16:nested:medium bfcl:multiple:32 --traces 20 --repeats "${EXT_REPEATS:-3}" --compile-timeout 120 \
       --out "$OUT/mask_external.jsonl"
 }
 
 # ---------------------------------------------------------------- request streams (RQ2, RQ3)
-STREAM_ENGINES="cached_cpp toolgrammar_cpp_eager toolgrammar_cpp $XG1 xgrammar@max_threads=2 xgrammar@max_threads=4 xgrammar"
+STREAM_ENGINES="cached_cpp toolgrammar_cpp_eager $NOLAZY toolgrammar_cpp $XG1 xgrammar@max_threads=2 xgrammar@max_threads=4 xgrammar llguidance"
 stream_main() {      # scaling with the number of tools
   $PY scripts/bench_compile.py --tokenizer gpt2 --engines $STREAM_ENGINES --n-tools 1 4 16 32 64 128 \
       --overlap medium --complexity nested --mode static dynamic disjoint --repeats "$REPEATS" --out "$OUT/stream_main.jsonl"
 }
 stream_grid() {      # the proposal's grid: complexity x overlap
-  $PY scripts/bench_compile.py --tokenizer gpt2 --engines cached_cpp toolgrammar_cpp_eager toolgrammar_cpp $XG1 xgrammar@max_threads=2 \
+  $PY scripts/bench_compile.py --tokenizer gpt2 --engines cached_cpp toolgrammar_cpp_eager $NOLAZY toolgrammar_cpp $XG1 xgrammar@max_threads=2 llguidance \
       --n-tools 1 4 16 32 --overlap low medium high --complexity simple nested enum --mode static dynamic disjoint \
       --repeats 3 --out "$OUT/stream_grid.jsonl"
 }
 stream_ablation() {  # one mechanism off at a time
   $PY scripts/bench_compile.py --tokenizer gpt2 \
-      --engines toolgrammar_cpp toolgrammar_cpp@widen_follow=false toolgrammar_cpp@tool_cache_size=0 \
-                toolgrammar_cpp@grammar_cache_size=0 toolgrammar_cpp@prewarm=false toolgrammar_cpp_eager cached_cpp \
+      --engines toolgrammar_cpp $NOLAZY toolgrammar_cpp@widen_follow=false toolgrammar_cpp@tool_cache_size=0 \
+                toolgrammar_cpp@grammar_cache_size=0 toolgrammar_cpp@prewarm=false \
+                toolgrammar_cpp@lazy_tools=false,tool_cache_size=0 toolgrammar_cpp@lazy_tools=false,widen_follow=false \
+                toolgrammar_cpp_eager cached_cpp \
       --n-tools 4 32 --overlap low medium high --complexity nested --mode static dynamic disjoint \
       --repeats "$REPEATS" --out "$OUT/stream_ablation.jsonl"
   $PY scripts/bench_compile.py --tokenizer gpt2 --engines toolgrammar toolgrammar_eager --n-tools 4 32 --overlap medium \
@@ -106,10 +113,10 @@ stream_llama3() {
 }
 stream_bfcl() {      # real tool sets: every BFCL live_multiple request in a shuffled order, and pooled tools
   for tk in gpt2 llama3; do
-    $PY scripts/bench_compile.py --tokenizer $tk --engines cached_cpp toolgrammar_cpp_eager toolgrammar_cpp $XG1 xgrammar@max_threads=2 \
-        --workload bfcl:live_multiple --mode native --requests 1053 --repeats 3 --out "$OUT/stream_bfcl.jsonl"
+    $PY scripts/bench_compile.py --tokenizer $tk --engines cached_cpp toolgrammar_cpp_eager $NOLAZY toolgrammar_cpp $XG1 xgrammar@max_threads=2 llguidance \
+        --workload bfcl:live_multiple --mode native --requests "$BFCL_REQUESTS" --repeats 3 --out "$OUT/stream_bfcl.jsonl"
   done
-  $PY scripts/bench_compile.py --tokenizer gpt2 --engines cached_cpp toolgrammar_cpp $XG1 xgrammar@max_threads=2 \
+  $PY scripts/bench_compile.py --tokenizer gpt2 --engines cached_cpp $NOLAZY toolgrammar_cpp $XG1 xgrammar@max_threads=2 llguidance \
       --workload bfcl:multiple+live_multiple+simple+parallel_multiple --mode dynamic disjoint --n-tools 4 32 --requests 10 \
       --repeats "$REPEATS" --out "$OUT/stream_bfcl_pool.jsonl"
 }
@@ -119,34 +126,41 @@ stream_threads() {   # XGrammar compile threads
       --n-tools 4 32 128 --overlap medium --complexity nested --mode static dynamic --repeats "$REPEATS" \
       --out "$OUT/stream_threads.jsonl"
 }
+stream_xgr_main() {  # XGrammar from upstream main, with and without its own JIT compilation
+  [ -n "${XGR_MAIN_PY:-}" ] || { echo "XGR_MAIN_PY not set"; return 0; }
+  "$XGR_MAIN_PY" scripts/bench_compile.py --tokenizer gpt2 --engines $XG1 xgrammar@max_threads=2 xgrammar@max_threads=1,jit=true \
+      --n-tools 1 4 16 32 64 128 --overlap medium --complexity nested --mode static dynamic disjoint --repeats "$REPEATS" \
+      --out "$OUT/stream_xgr_main.jsonl"
+  "$XGR_MAIN_PY" -c "from importlib.metadata import version; print(version('xgrammar'))" > "$OUT/xgr_main_version.txt"
+}
 stream_verify() {    # same streams, every mask compared with XGrammar (results are not timings)
-  $PY scripts/bench_compile.py --tokenizer gpt2 $REF --engines cached_cpp toolgrammar_cpp_eager toolgrammar_cpp toolgrammar \
+  $PY scripts/bench_compile.py --tokenizer gpt2 $REF --engines cached_cpp toolgrammar_cpp_eager $NOLAZY toolgrammar_cpp toolgrammar \
       --n-tools 4 32 --overlap low high --complexity simple nested enum --mode static dynamic disjoint --requests 6 \
       --out "$OUT/stream_verify.jsonl"
-  $PY scripts/bench_compile.py --tokenizer gpt2 $REF --engines toolgrammar_cpp --workload bfcl:live_multiple \
-      --mode native --requests 1053 --out "$OUT/stream_verify.jsonl"
+  $PY scripts/bench_compile.py --tokenizer gpt2 $REF --engines toolgrammar_cpp $NOLAZY --workload bfcl:live_multiple \
+      --mode native --requests "$BFCL_REQUESTS" --out "$OUT/stream_verify.jsonl"
   $PY scripts/bench_compile.py --tokenizer llama3 $REF --engines toolgrammar_cpp toolgrammar_cpp_eager --n-tools 4 32 \
       --overlap medium --complexity nested --mode dynamic disjoint --requests 6 --out "$OUT/stream_verify.jsonl"
 }
 
 # ---------------------------------------------------------------- memory on one basis
 memory() {
-  M="cached_cpp toolgrammar_cpp toolgrammar_cpp_eager $XG1"
+  M="cached_cpp toolgrammar_cpp $NOLAZY toolgrammar_cpp_eager $XG1 llguidance"
   $PY scripts/bench_memory.py --tokenizer gpt2 --engines $M --n-tools 4 32 128 --mode static dynamic --repeats 3 --out "$OUT/memory.jsonl"
   $PY scripts/bench_memory.py --tokenizer llama3 --engines $M --n-tools 32 --mode static dynamic --repeats 3 --out "$OUT/memory.jsonl"
   $PY scripts/bench_memory.py --tokenizer gpt2 --engines $M --workload bfcl:live_multiple --mode native --n-tools 0 \
-      --requests 1053 --repeats 3 --out "$OUT/memory.jsonl"
+      --requests "$BFCL_REQUESTS" --repeats 3 --out "$OUT/memory.jsonl"
 }
 
 # ---------------------------------------------------------------- compile profile
 profile() {
   for mode in static dynamic disjoint; do
     for n in 4 32; do
-      $PY scripts/profile_compile.py --n-tools $n --mode $mode --engines toolgrammar_cpp toolgrammar_cpp_eager \
-          toolgrammar_cpp@tool_cache_size=0 --repeats "$REPEATS" --out "$OUT/profile.jsonl"
+      $PY scripts/profile_compile.py --n-tools $n --mode $mode --engines toolgrammar_cpp $NOLAZY toolgrammar_cpp_eager \
+          toolgrammar_cpp@lazy_tools=false,tool_cache_size=0 --repeats "$REPEATS" --out "$OUT/profile.jsonl"
     done
   done
-  $PY scripts/profile_compile.py --tokenizer llama3 --n-tools 32 --mode dynamic --engines toolgrammar_cpp toolgrammar_cpp_eager \
+  $PY scripts/profile_compile.py --tokenizer llama3 --n-tools 32 --mode dynamic --engines toolgrammar_cpp $NOLAZY toolgrammar_cpp_eager \
       --repeats "$REPEATS" --out "$OUT/profile.jsonl"
 }
 
@@ -169,7 +183,7 @@ before() {
 }
 
 # ---------------------------------------------------------------- end to end (RQ4)
-E2E_ENGINES="none cached_cpp toolgrammar toolgrammar_cpp toolgrammar_cpp_eager $XG1"
+E2E_ENGINES="none cached_cpp toolgrammar toolgrammar_cpp $NOLAZY toolgrammar_cpp_eager $XG1"
 e2e_backbone() {     # e2e_backbone <model> <tag>
   local model="$1" f="$OUT/e2e_$1.jsonl"
   # mid-term setting (NumPy mask application), then the C++ paths and overlap
@@ -200,7 +214,8 @@ step_profile() {     # where a MiniTorch decode step goes
 }
 
 ALL="mask_json mask_tags mask_dispatch mask_python mask_external stream_main stream_grid stream_ablation stream_llama3
-     stream_bfcl stream_threads memory profile before e2e_hf e2e_minitorch step_profile stream_verify mask_naive e2e_naive"
+     stream_bfcl stream_threads stream_xgr_main memory profile before e2e_hf e2e_minitorch step_profile stream_verify
+     mask_naive e2e_naive"
 $PY - <<'EOF' > "$OUT/env.json"
 import json
 from toolgrammar.eval.sysinfo import system_info

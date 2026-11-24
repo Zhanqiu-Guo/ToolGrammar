@@ -27,6 +27,7 @@ COUNTERS = ("classified", "classify_nodes", "classify_steps", "classify_memo_hit
 
 def profile_stream(name, tok, info, tokenizer, args, seed):
     engine = get_engine(name, info)
+    start = dict(engine.stats())              # work done at construction (prewarm) is not a request's
     rng = random.Random(seed)
     reqs, snaps = [], []
     for tools in request_stream(args.n_tools, args.overlap, args.mode, args.requests, max(args.pool, 2 * args.n_tools),
@@ -35,7 +36,7 @@ def profile_stream(name, tok, info, tokenizer, args, seed):
         snaps.append(dict(engine.stats()))
 
     def span(lo, hi):                         # requests lo..hi-1 (first request = cold)
-        after, before = snaps[hi - 1], (snaps[lo - 1] if lo else {})
+        after, before = snaps[hi - 1], (snaps[lo - 1] if lo else start)
         n = hi - lo
         d = lambda k: (after.get(k, 0) or 0) - (before.get(k, 0) or 0)
         phases = {p: d("profile_" + p) / n for p in PHASES}
@@ -44,6 +45,8 @@ def profile_stream(name, tok, info, tokenizer, args, seed):
         total_ms = sum(r["total_ms"] for r in reqs[lo:hi]) / n
         build_ms = d("store_build_ms") / n     # all classification, at compile time and inside masks (JIT)
         out = {"compile_ms": compile_ms, "total_ms": total_ms, "mask_ms": total_ms - compile_ms,
+               # lazy_ms: argument grammars built on first use (Python schema compiler + view refresh), inside masks
+               "lazy_ms": d("profile_lazy_ms") / n, "lazy_built": d("lazy_built") / n,
                "classify_all_ms": build_ms, "jit_classify_ms": max(build_ms - phases["classify_ms"], 0.0),
                "python_other_ms": compile_ms - sum(phases.values()), **phases, **counters}
         c = counters
@@ -98,7 +101,7 @@ def main():
                 print(f"{name:26s} {part:4s} total {r['total_ms']:7.2f} ms = compile {r['compile_ms']:7.2f} "
                       f"(schema {r['schema_ms']:.2f} + sync {r['sync_ms']:.2f} + follow {r['follow_ms']:.2f} + "
                       f"classify {r['classify_ms']:.2f} + other {r['python_other_ms']:.2f}) + masks {r['mask_ms']:.2f} "
-                      f"(JIT classify {r['jit_classify_ms']:.2f})")
+                      f"(JIT classify {r['jit_classify_ms']:.2f}, lazy build {r['lazy_ms']:.2f} for {r['lazy_built']:.1f} tools)")
                 if "us_per_position" in r:
                     print(f"{'':31s} classifier: {r['classified']:.0f} positions, {r['us_per_position']:.1f} us each, "
                           f"{r['nodes_per_position']:.0f} trie nodes and {r['steps_per_position']:.0f} parser steps "
