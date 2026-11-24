@@ -597,8 +597,9 @@ about 0.25 GFLOP and about 0.5\,GB of weights read once. A modern GPU computes t
 microseconds and reads the weights in about a millisecond, so the hardware bound of the step
 is of the order of a millisecond. PyTorch reaches \etoenoneHfForward\ms. MiniTorch needs
 \etoenoneMtForward\ms, and the profile shows why. A step issues \stepOps{} CUDA operations,
-and each of them uploads its inputs, launches a kernel and downloads its output, which costs
-0.2 to 0.4\ms{} regardless of the tensor size. The step is therefore bound by the number of
+and each of them hands host arrays to a kernel and copies the result back. An operation costs
+\stepMsPerOp\ms{} on average, and a product with a 768 by 768 matrix takes \stepQprojMs\ms{}
+although its computation needs microseconds. The step is therefore bound by the number of
 operations and not by computation, which is why it still takes \etoenoneMtForward\ms{} on
 the RTX 5080 after 171\ms{} on the V100. Against such a step the grammar is invisible. Against a PyTorch step it is
 \etoetgHfShare\% with NumPy application and \etoetgoverlapHfShare\% with masked argmax and

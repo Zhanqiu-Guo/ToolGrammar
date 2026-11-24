@@ -361,6 +361,13 @@ def extra_numbers(run, num):
         m = re.search(r"decode step: ([\d.]+) ms", text)
         if m:
             num.add("stepProfileMs", float(m.group(1)))
+        m = re.search(r"q_proj\s+\(768x768\):\s+([\d.]+) ms", text)
+        if m:
+            num.add("stepQprojMs", float(m.group(1)), text=m.group(1))
+        fwd = stats([r for r in load(run, "e2e_minitorch.jsonl") if r["engine"] == "none" and r["tools"] == "demo"
+                     and r["format"] == "json" and r["apply"] == "numpy"], "forward_ms")[0]
+        if calls and fwd == fwd:
+            num.add("stepMsPerOp", fwd / (sum(calls) / 3), 2)
     # size of the code base that is described in the report
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     n_py = 0
