@@ -286,10 +286,10 @@ under WSL2. The mid-term results came from a
 different cluster and are not reused. Our engines are single-threaded. XGrammar compiles with a
 thread pool, so we report it with one thread and at the best of 1, 2, 4 and 8 threads for each
 configuration. We also report the development branch of XGrammar with its JIT compilation
-enabled, llguidance 1.9.1, outlines-core 0.2.14 and lm-format-enforcer 0.11.3. For
-llguidance we also measure full masks, without its forcing of the canonical tokenization. The last three
+enabled, llguidance 1.9.1, outlines-core 0.2.14 and lm-format-enforcer 0.11.3. These three
 generate their own JSON layout, so their masks cannot be compared bit for bit, and we require
-instead that they accept our valid calls.
+instead that they accept our valid calls. For llguidance we also measure full masks, without
+its forcing of the canonical tokenization.
 
 The workloads are the tools of BFCL~\cite{bfcl} and synthetic tool sets with 1 to 128 tools,
 three schema styles and three levels of shared fragments. Mask benchmarks replay tokenized
@@ -428,9 +428,9 @@ output is a valid call and every request runs to the token limit. With a constra
 \etoetgHfValid{} of 8 requests end in a valid call, for every engine, and the remaining request
 reaches the token limit. The naive engine cuts the throughput of the
 MiniTorch backbone from \etoenoneMtToks{} to \etoenaiveMtToks{} tokens per second. With the
-mask cache the grammar costs \etoetgMtMicros\us{} per step, which is \etoetgMtShare\% of a
-MiniTorch step and \etoetgHfShare\% of a PyTorch step. Most of this time was the NumPy mask
-application. Applying the mask in C++, taking the argmax over the allowed tokens directly and
+mask cache the grammar costs \etoetgMtMicros\us{} per step of the MiniTorch backbone, which
+is \etoetgMtShare\% of the step, and \etoetgHfMicros\us{} or \etoetgHfShare\% of a PyTorch
+step. Most of this time is the NumPy mask application. Applying the mask in C++, taking the argmax over the allowed tokens directly and
 computing the mask during the forward pass reduce the grammar time on the critical path of a
 PyTorch step from \etoetgHfMicros{} to \etoetgoverlapHfMicros\us.
 
@@ -605,8 +605,8 @@ the RTX 5080 after 171\ms{} on the V100. Against such a step the grammar is invi
 overlap.
 
 \subsection{Negative Results}
-Several things did not work or did not matter. Lazy tool grammars are a loss on small static
-tool sets. Name-to-arguments dispatch does not make masks faster in JSON mode. It is a
+Several things did not work or did not matter. Lazy tool grammars are a loss on a static
+tool set at every size we measured. Name-to-arguments dispatch does not make masks faster in JSON mode. It is a
 correctness mechanism, as the validity numbers without dispatch show. Overlapping the mask
 with the forward pass hides a mask only as long as the mask is shorter than the pass, and the
 naive engine in Python gains nothing from it. Our compilation of structural tags is still
