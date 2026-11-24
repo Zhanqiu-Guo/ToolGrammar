@@ -14,7 +14,15 @@ ENGINES = {
     "cached_cpp": "toolgrammar.grammar.cpp:CppCachedEngine",
     "toolgrammar_cpp": "toolgrammar.grammar.cpp:CppToolGrammarEngine",
     "toolgrammar_cpp_eager": "toolgrammar.grammar.cpp:CppEagerToolGrammarEngine",
+    # other constrained-decoding engines (optional packages, see external_backends.py)
+    "llguidance": "toolgrammar.grammar.external_backends:LLGuidanceEngine",
+    "outlines": "toolgrammar.grammar.external_backends:OutlinesEngine",
+    "lmfe": "toolgrammar.grammar.external_backends:LMFEEngine",
 }
+
+# Engines with their own JSON language: their masks are not bit-comparable with XGrammar's, so
+# they are excluded from differential tests and from --check-against.
+EXTERNAL_ENGINES = frozenset({"llguidance", "outlines", "lmfe"})
 
 
 def parse_engine_spec(spec: str):
@@ -54,7 +62,7 @@ def get_engine(spec: str, tokenizer_info: TokenizerInfo, **kwargs) -> GrammarEng
 
 
 __all__ = [
-    "CompiledGrammar", "GrammarEngine", "GrammarMatcher", "TokenizerInfo", "ENGINES", "get_engine",
-    "parse_engine_spec",
+    "CompiledGrammar", "GrammarEngine", "GrammarMatcher", "TokenizerInfo", "ENGINES", "EXTERNAL_ENGINES",
+    "get_engine", "parse_engine_spec",
     "allocate_bitmask", "apply_bitmask_inplace", "bitmask_from_bool", "bitmask_to_bool", "masked_argmax",
 ]
