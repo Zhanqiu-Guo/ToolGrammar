@@ -267,7 +267,18 @@ request streams: `scripts/bench_compile.py --check-against`).
 | [new] | `scripts/profile_compile.py` | per-phase compile profile and classifier work counters over a request stream | |
 | [mod] | `scripts/bench_compile.py` | `--check-against`: after timing a request, replay it and compare every mask with a reference engine; `engine_compile_ms` (the engine's own timer, which for XGrammar leaves out our schema normalization) | stream results are now verified bit for bit as well |
 
+### Tail latency of the JIT engine
+The mid-term JIT engine had a p99 of about 1 ms and occasional masks of several ms. Two causes:
+the per-tool classification itself (now about ten times faster, see above) and the first use of
+the JSON string rule, whose few positions each walk most of the vocabulary trie.
+
+| | File | Change | Effect (provisional) |
+|---|---|---|---|
+| [mod] | `toolgrammar/grammar/cpp.py` | `prewarm` (default on): the C++ Stage 3 engine classifies the string rule under the widened FOLLOW set at construction; `prewarm=False` is the ablation; `prewarm_ms` in `stats()` | first mask inside a string value 2.7 ms -> 0.1 ms (GPT-2), 9.9 ms -> 0.1 ms (Llama-3); the cost moves to engine construction |
+| [mod] | `toolgrammar/csrc/core.cpp` | third storage form for mask entries: when the rejected list is the short one, the accepted set is also kept as a packed bitmask (`Entry::dense`) and the matcher ORs words; the matcher no longer copies the configuration list or the vocabulary bitmask per mask | no allocation and no per-token clearing on the mask path |
+| [mod] | `scripts/bench_memory.py` | `engine_init_ms`: engine construction time in a fresh process | prewarm and the vocabulary trie are paid at construction, so construction time is reported next to cold compile time |
+
 ### Tests
 | | File | What |
 |---|---|---|
-| [new] | `tests/test_final_eval.py` | engine specs; XGrammar thread option keeps masks; switches keep masks bit-identical to XGrammar; C++ apply and masked argmax equal NumPy (sizes around word boundaries, padding bits set, ties); overlap and every apply mode give the same tokens; tagged-output validation; stream modes; memory accounting; compact tag grammar (Python = C++); integer FOLLOW sets equal a set-based reference; grammar change log; per-tool cache builds the grammar the schema compiler would build and keys on the definition text |
+| [new] | `tests/test_final_eval.py` | engine specs; XGrammar thread option keeps masks; switches keep masks bit-identical to XGrammar; C++ apply and masked argmax equal NumPy (sizes around word boundaries, padding bits set, ties); overlap and every apply mode give the same tokens; tagged-output validation; stream modes; memory accounting; compact tag grammar (Python = C++); integer FOLLOW sets equal a set-based reference; grammar change log; per-tool cache builds the grammar the schema compiler would build and keys on the definition text; prewarm removes string classification from the first request and keeps masks identical |

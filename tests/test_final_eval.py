@@ -381,3 +381,22 @@ def test_stream_benchmark_checks_masks(setup):
     ref = get_engine("xgrammar@max_threads=1", info)
     row = run_stream("toolgrammar_cpp", tok, info, "gpt2", (6, "medium", "dynamic", "nested", 1, 12, "synthetic"), 5, ref)
     assert row["checked_steps"] > 50 and row["warm_engine_compile_ms"] > 0
+
+
+def test_prewarm_moves_string_classification_to_construction(setup):
+    pytest.importorskip("xgrammar")
+    pytest.importorskip("toolgrammar._core")
+    tok, info = setup
+    xg = get_engine("xgrammar", info)
+    tools = [load_demo_tools()[1]]                       # web_search: string, integer and enum arguments
+    rc = xg.compile_tool_calls(tools)
+    built = {}
+    for prewarm in (True, False):
+        eng = get_engine("toolgrammar_cpp", info, prewarm=prewarm)
+        at_start = eng.stats()["store_built"]
+        assert (at_start > 0) == prewarm and (eng.prewarm_ms > 0) == prewarm
+        c = eng.compile_tool_calls(tools)
+        for tr in make_traces(tok, tool_call_schema(tools), 4, info.stop_token_ids[0], seed=0):
+            assert replay(eng, c, tr, xg, rc).rejected_at is None
+        built[prewarm] = eng.stats()["store_built"] - at_start
+    assert built[True] < built[False]                    # the string entries were already there

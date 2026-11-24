@@ -204,10 +204,33 @@ class CppToolGrammarEngine(ToolGrammarEngine):
 
     name = "toolgrammar_cpp"
 
-    def __init__(self, tokenizer_info: TokenizerInfo, **kw):
+    def __init__(self, tokenizer_info: TokenizerInfo, prewarm: bool = True, **kw):
         super().__init__(tokenizer_info, **kw)
         self._last_view = None
         self.profile: Dict[str, float] = {}      # cumulative compile time per phase (ms)
+        self.prewarm_ms = 0.0
+        if prewarm and self.policy != "lazy" and self.widen_follow and self.context_expansion:
+            self._prewarm()
+
+    def _prewarm(self) -> None:
+        """Classify the JSON string rule once, at construction.
+
+        Almost every tool schema uses it, and its positions are the expensive ones: each walks
+        most of the vocabulary trie (2.7 ms for GPT-2, 10 ms for Llama-3, against microseconds
+        for a literal position). With the widened FOLLOW set its entries serve every later
+        grammar, so without this step the first request that reaches a string value pays for
+        them inside one mask. ``prewarm=False`` restores that behaviour (ablation).
+        """
+        t = time.perf_counter()
+        root = self._compiler().value({"type": "string"}).rule
+        self.sync.sync()
+        rules = reachable(self.grammar, root)
+        wide = self._follow_interned.setdefault(_WIDE_MASK, self.cstore.intern_follow(mask_bytes(_WIDE_MASK)))
+        fids = [-1] * len(self.grammar.rules)
+        for r in rules:
+            fids[r] = wide
+        _core().View(self.cstore, root, fids, {}, [], False).precompute(rules)
+        self.prewarm_ms = (time.perf_counter() - t) * 1e3
 
     def _init_store(self) -> None:
         # only the C++ vocabulary and store: the Python trie (tens of MB) is not needed here
@@ -255,6 +278,7 @@ class CppToolGrammarEngine(ToolGrammarEngine):
         if self._last_view is not None:
             views[id(self._last_view)] = self._last_view
         s["memory_bytes"] = s["store_memory_bytes"] + sum(v.memory_bytes for v in views.values())
+        s["prewarm_ms"] = self.prewarm_ms
         s.update({"profile_" + k: v for k, v in self.profile.items()})
         return s
 

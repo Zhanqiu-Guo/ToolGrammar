@@ -6,7 +6,8 @@ XGrammar counts its compiler cache), so those numbers cannot be compared. Here e
 (heap and anonymous mappings, after ``gc.collect()`` and ``malloc_trim``) at three points:
 
 * after the tokenizer and all imports are loaded          -> baseline
-* after the engine is constructed                         -> ``engine_mb``  (vocabulary trie, tokenizer tables)
+* after the engine is constructed                         -> ``engine_mb``  (vocabulary trie, tokenizer tables);
+                                                             ``engine_init_ms`` is the construction time
 * after the request stream, holding only the engine       -> ``stream_mb``  (compiled grammars and caches kept)
 
 The engine's self-reported numbers are recorded next to them.
@@ -24,6 +25,7 @@ import os
 import random
 import subprocess
 import sys
+import time
 
 
 def rss_anon_mb() -> float:
@@ -56,7 +58,9 @@ def child(cfg):
     from toolgrammar.grammar import cpp, dispatch, xgrammar_backend  # noqa: F401
 
     base = rss_anon_mb()
+    t0 = time.perf_counter()
     engine = get_engine(cfg["engine"], info)
+    init_ms = (time.perf_counter() - t0) * 1e3      # fresh process: vocabulary structures are built here
     after_engine = rss_anon_mb()
     rng = random.Random(cfg["seed"])
     for tools in request_stream(cfg["n_tools"], cfg["overlap"], cfg["mode"], cfg["requests"], cfg["pool"],
@@ -64,7 +68,7 @@ def child(cfg):
         run_request(engine, tok, info, tools, rng)
     after_stream = rss_anon_mb()
     st = engine.stats()
-    row = dict(cfg, engine_mb=after_engine - base, stream_mb=after_stream - after_engine,
+    row = dict(cfg, engine_init_ms=init_ms, engine_mb=after_engine - base, stream_mb=after_stream - after_engine,
                total_mb=after_stream - base,
                reported_store_bytes=st.get("store_bytes", st.get("cache_bytes")),
                reported_memory_bytes=st.get("memory_bytes", st.get("cache_size_bytes")),

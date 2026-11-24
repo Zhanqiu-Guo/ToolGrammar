@@ -203,9 +203,13 @@ struct Entry {
   bool stores_accepted;
   std::vector<int32_t> ids;  // accepted or rejected token ids
   std::vector<int32_t> ctx;  // context-dependent token ids
+  // Third storage form (as in XGrammar's adaptive cache): when the rejected list is the short
+  // one, the accepted set is also kept as a packed bitmask, so the matcher ORs whole words
+  // instead of clearing the rejected tokens out of a copy of the vocabulary on every mask.
+  std::vector<uint32_t> dense;
   int32_t n_accepted;
   size_t nbytes() const { return (ids.size() + ctx.size()) * sizeof(int32_t); }
-  size_t heap_bytes() const { return vec_bytes(ids) + vec_bytes(ctx); }
+  size_t heap_bytes() const { return vec_bytes(ids) + vec_bytes(ctx) + vec_bytes(dense); }
 };
 struct PosKey {
   int32_t rule, alt, pos, follow;
@@ -540,6 +544,8 @@ class Store {
       for (int32_t t : accepted) keep[t] = 0;
       for (int32_t t : e.ctx) keep[t] = 0;
       for (int32_t t = 0; t < vc.V; ++t) if (keep[t]) e.ids.push_back(t);
+      e.dense.assign(vc.words, 0u);
+      for (int32_t t : accepted) e.dense[t >> 5] |= 1u << (t & 31);
     }
     return e;
   }
@@ -715,20 +721,18 @@ class Matcher {
     int32_t words = vc.words;
     std::fill(m, m + words, 0u);
     if (terminated_) return;
-    std::vector<uint32_t> tmp;
     bool can_stop = false;
-    const std::vector<int32_t> cfgs = st.states_[state_];  // copy: lookups may grow states_
-    for (int32_t c : cfgs) {
+    // by index: a lookup may classify (JIT) and intern new states, which can move states_
+    for (size_t ci = 0; ci < st.states_[state_].size(); ++ci) {
+      int32_t c = st.states_[state_][ci];
       if (c == ACCEPT) { can_stop = true; continue; }
       if (c < 0) continue;
       const Entry& e = view_->lookup(c);
       if (e.stores_accepted) {
         for (int32_t t : e.ids) m[t >> 5] |= 1u << (t & 31);
       } else {
-        tmp = vc.universe_;
-        for (int32_t t : e.ids) tmp[t >> 5] &= ~(1u << (t & 31));
-        for (int32_t t : e.ctx) tmp[t >> 5] &= ~(1u << (t & 31));
-        for (int32_t w = 0; w < words; ++w) m[w] |= tmp[w];
+        const uint32_t* d = e.dense.data();
+        for (int32_t w = 0; w < words; ++w) m[w] |= d[w];
       }
       if (!e.ctx.empty()) {
         int32_t single = st.single(c);
