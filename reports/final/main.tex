@@ -229,7 +229,7 @@ while the forward pass runs. The C++ matcher releases the interpreter lock for t
 
 \section{Implementation Details and Code Snippets}
 \subsection{Structure}
-\sys{} consists of 4{,}109 lines of Python and a C++ core of 935 lines bound with pybind11.
+\sys{} consists of \locPython{} lines of Python and a C++ core of \locCpp{} lines bound with pybind11.
 The Python engines are the reference. They contain the schema compiler, the FOLLOW
 computation, the content addressing and the caches of tools and grammars. The C++ core
 contains the parser, the classifier, the mask store and the matcher. Parser frames and states

@@ -276,6 +276,12 @@ def table_e2e(run, num):
             text.append(f"{label:28s} {valid_cell:>5s} " + " ".join(f"{c:>8s}" for c in cells))
         if key in ("xgr",):
             lines.append("\\midrule")
+    # the naive engine with its mask computed during the forward pass (numbers only, no table row)
+    for model, mname in (("hf", "Hf"), ("minitorch", "Mt")):
+        rows = [r for r in data[model] if r["engine"] == "naive" and r["apply"] == "numpy" and r["overlap"] is True
+                and r["tools"] == "demo" and r["format"] == "json" and r["grammar"] == "dispatched"]
+        if rows:
+            num.add(f"etoenaiveoverlap{mname}Toks", stats(rows, "decode_tokens_per_s")[0])
     # validity of the other workloads (constraint mechanism checks)
     for model, mname in (("hf", "Hf"), ("minitorch", "Mt")):
         rows = data[model]
@@ -355,6 +361,16 @@ def extra_numbers(run, num):
         m = re.search(r"decode step: ([\d.]+) ms", text)
         if m:
             num.add("stepProfileMs", float(m.group(1)))
+    # size of the code base that is described in the report
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    n_py = 0
+    for d, _, files in os.walk(os.path.join(root, "toolgrammar")):
+        for f in files:
+            if f.endswith(".py"):
+                n_py += sum(1 for _ in open(os.path.join(d, f), encoding="utf-8"))
+    n_cpp = sum(1 for _ in open(os.path.join(root, "toolgrammar", "csrc", "core.cpp"), encoding="utf-8"))
+    num.add("locPython", n_py, text=f"{n_py:,}".replace(",", "{,}"))
+    num.add("locCpp", n_cpp, text=f"{n_cpp:,}".replace(",", "{,}"))
     # upstream XGrammar before / after our patch (recon/ab.sh output copied into the run)
     path = os.path.join(run, "xgrammar_upstream", "ab_gpt2_32.txt")
     if os.path.exists(path):

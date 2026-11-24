@@ -19,6 +19,7 @@
 \newcommand{\ms}{\,ms}
 \newcommand{\x}{$\times$}
 \input{gen/numbers}
+\makeatletter\newcommand{\tabinput}[1]{\@@input #1 }\makeatother
 
 % colours shared with the figures
 \definecolor{tgblue}{HTML}{2a78d6}
@@ -77,13 +78,12 @@
 \begin{columns}
 %% ------------------------------------------------------------------------------------ column 1
 \column{0.27}
-\block{Tool Calls Need a Grammar, and the Grammar Has a Cost}{
+\block{The Grammar of a Tool Call Has a Cost}{
 An agent acts through tool calls such as
 \texttt{\{\textquotedbl name\textquotedbl: \textquotedbl get\_weather\textquotedbl, \textquotedbl arguments\textquotedbl: \{...\}\}}. Each call must follow the JSON Schema of
 its tool. Grammar-constrained decoding guarantees this. At every step an engine masks the tokens
 that would break the grammar.
 
-\medskip
 This guarantee has two costs.
 \begin{itemize}
 \item A \textbf{mask at every decoding step}. Checking every token of the vocabulary takes
@@ -99,7 +99,7 @@ C++ core.
 \begin{itemize}
 \item It reimplements the token mask cache of XGrammar and the dispatch and just-in-time ideas of
   XGrammar-2. Its masks are \textbf{bit-identical} to XGrammar 0.2.8 on \verifiedMaskSteps{} replayed
-  steps and \verifiedStreamSteps{} steps of request streams.
+  steps.
 \item Grammar rules are \textbf{named by the content} of the sub-schema they encode, so shared
   fragments are compiled once.
 \item A \textbf{tool is compiled once per engine} and found again by the text of its definition.
@@ -124,6 +124,11 @@ tail\_k & ::= ', \textquotedbl arguments\textquotedbl: ' args\_k '\}' \\
 When the parser first needs \texttt{args\_k}, the C++ core raises an exception before it commits
 anything. The Python layer compiles that tool and repeats the step. The cost of a request follows
 the tools that are \emph{called}, not the tools that are \emph{offered}.
+}
+
+\block{How We Measured}{
+All timings come from one workstation with a Ryzen 7 9800X3D and an RTX 5080. XGrammar 0.2.8 runs
+at its best thread setting, and every mask of our engines is checked against it while it is timed.
 }
 
 %% ------------------------------------------------------------------------------------ column 2
@@ -155,10 +160,28 @@ filter removed these costs, and lazy tool grammars removed the compilation of to
 called.
 }
 
+\block{What Each Mechanism Buys}{
+\begin{minipage}[c]{0.56\linewidth}
+{\normalsize\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+32 tools, time in ms & static & dynamic & disjoint & cold & slowest mask \\
+\midrule
+\tabinput{gen/tab_ablation.tex}
+\bottomrule
+\end{tabular}}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.4\linewidth}
+Lazy tool grammars are the largest effect when tools change and a loss when they do not.
+Widening FOLLOW sets lets the expensive string and number entries serve every grammar.
+The caches of tools and of whole grammars matter less once tools are lazy.
+\end{minipage}
+}
+
 %% ------------------------------------------------------------------------------------ column 3
 \column{0.27}
 \block{Masks Stay Cheap}{
-\centering\includegraphics[width=0.84\linewidth]{figs/mask_latency_poster.pdf}\par\raggedright
+\centering\includegraphics[width=0.94\linewidth]{figs/mask_latency_poster.pdf}\par\raggedright
 
 \smallskip
 A cached mask takes about a microsecond. The slow steps of \sys{} build the argument grammar of
@@ -167,7 +190,7 @@ the grammar costs \etoetgoverlapHfShare\% of a step.
 }
 
 \block{A Defect Found in XGrammar}{
-\centering\includegraphics[width=0.8\linewidth]{figs/xgr_threads.pdf}\par\raggedright
+\centering\includegraphics[width=0.9\linewidth]{figs/xgr_threads.pdf}\par\raggedright
 
 \smallskip
 With its default of 8 compile threads, XGrammar was slower than with one thread on warm caches,
