@@ -1,25 +1,25 @@
 engine                             stream      compile  matcher     fill   accept |   timed     all  lazy raised in
-toolgrammar_cpp                    dynamic       0.296    0.006    0.477    0.043 |   0.773   0.823  fill:46 (0.25 ms each)
-toolgrammar_cpp@lazy_tools=false   dynamic       2.282    0.011    0.180    0.058 |   2.462   2.530  -
-toolgrammar_cpp_eager              dynamic       2.688    0.012    0.073    0.069 |   2.761   2.842  -
-cached_cpp                         dynamic      11.683    0.012    0.071    0.080 |  11.754  11.846  -
-xgrammar@max_threads=1             dynamic      13.334    0.020    0.109    0.084 |  13.443  13.547  -
-llguidance                         dynamic       4.195    0.005    0.612    0.058 |   4.807   4.870  -
-toolgrammar_cpp                    disjoint      0.568    0.006    0.499    0.051 |   1.067   1.124  fill:50 (0.23 ms each)
-toolgrammar_cpp@lazy_tools=false   disjoint      7.968    0.011    0.181    0.087 |   8.150   8.247  -
-toolgrammar_cpp_eager              disjoint     10.592    0.013    0.068    0.080 |  10.660  10.753  -
-cached_cpp                         disjoint     12.118    0.012    0.068    0.079 |  12.186  12.277  -
-xgrammar@max_threads=1             disjoint     19.932    0.016    0.086    0.054 |  20.018  20.088  -
-llguidance                         disjoint      4.356    0.005    0.589    0.056 |   4.946   5.006  -
-toolgrammar_cpp                    static        0.135    0.007    0.459    0.044 |   0.594   0.644  fill:45 (0.24 ms each)
-toolgrammar_cpp@lazy_tools=false   static        0.141    0.008    0.157    0.049 |   0.298   0.355  -
-toolgrammar_cpp_eager              static        0.135    0.006    0.069    0.045 |   0.204   0.255  -
-cached_cpp                         static       11.838    0.013    0.072    0.074 |  11.910  11.997  -
-xgrammar@max_threads=1             static        0.811    0.015    0.084    0.050 |   0.895   0.960  -
-llguidance                         static        4.310    0.004    0.583    0.057 |   4.893   4.954  -
-toolgrammar_cpp                    native        0.078    0.005    0.190    0.033 |   0.268   0.307  fill:514 (0.14 ms each)
-toolgrammar_cpp@lazy_tools=false   native        0.248    0.005    0.089    0.033 |   0.337   0.375  -
-toolgrammar_cpp_eager              native        0.307    0.005    0.052    0.035 |   0.359   0.399  -
-cached_cpp                         native        3.979    0.008    0.051    0.037 |   4.030   4.075  -
-xgrammar@max_threads=1             native        0.490    0.008    0.056    0.025 |   0.547   0.579  -
-llguidance                         native        0.631    0.004    0.422    0.040 |   1.053   1.097  -
+toolgrammar_cpp                    dynamic       0.298    0.005    0.442    0.042 |   0.739   0.787  fill:46 (0.21 ms each)
+toolgrammar_cpp@lazy_tools=false   dynamic       2.182    0.010    0.182    0.059 |   2.364   2.432  -
+toolgrammar_cpp_eager              dynamic       2.630    0.011    0.072    0.070 |   2.702   2.783  -
+cached_cpp                         dynamic      11.167    0.012    0.073    0.085 |  11.240  11.337  -
+xgrammar@max_threads=1             dynamic      12.435    0.018    0.098    0.075 |  12.533  12.626  -
+llguidance                         dynamic       3.469    0.004    0.594    0.056 |   4.063   4.124  -
+toolgrammar_cpp                    disjoint      0.577    0.006    0.471    0.051 |   1.048   1.105  fill:50 (0.21 ms each)
+toolgrammar_cpp@lazy_tools=false   disjoint      7.139    0.011    0.182    0.088 |   7.321   7.420  -
+toolgrammar_cpp_eager              disjoint      9.638    0.013    0.070    0.085 |   9.708   9.805  -
+cached_cpp                         disjoint     11.724    0.013    0.070    0.081 |  11.794  11.887  -
+xgrammar@max_threads=1             disjoint     19.500    0.017    0.091    0.057 |  19.590  19.664  -
+llguidance                         disjoint      3.702    0.005    0.604    0.056 |   4.305   4.366  -
+toolgrammar_cpp                    static        0.148    0.006    0.416    0.044 |   0.564   0.613  fill:45 (0.20 ms each)
+toolgrammar_cpp@lazy_tools=false   static        0.150    0.007    0.155    0.048 |   0.305   0.360  -
+toolgrammar_cpp_eager              static        0.146    0.006    0.069    0.046 |   0.215   0.267  -
+cached_cpp                         static       11.375    0.013    0.074    0.077 |  11.450  11.539  -
+xgrammar@max_threads=1             static        0.113    0.011    0.073    0.047 |   0.186   0.245  -
+llguidance                         static        3.573    0.005    0.579    0.056 |   4.152   4.213  -
+toolgrammar_cpp                    native        0.062    0.008    0.162    0.033 |   0.224   0.265  fill:341 (0.14 ms each)
+toolgrammar_cpp@lazy_tools=false   native        0.206    0.005    0.092    0.035 |   0.298   0.338  -
+toolgrammar_cpp_eager              native        0.284    0.006    0.056    0.040 |   0.339   0.384  -
+cached_cpp                         native        3.918    0.008    0.052    0.037 |   3.970   4.015  -
+xgrammar@max_threads=1             native        0.413    0.008    0.055    0.025 |   0.468   0.501  -
+llguidance                         native        0.554    0.004    0.424    0.041 |   0.978   1.023  -

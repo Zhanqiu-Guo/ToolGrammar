@@ -18,6 +18,7 @@ import numpy as np
 XG1 = "xgrammar@max_threads=1"
 XGR = ("xgrammar", XG1, "xgrammar@max_threads=2", "xgrammar@max_threads=4")
 NOLAZY = "toolgrammar_cpp@lazy_tools=false"
+NA = "n/a"          # a cell or number that was not measured
 
 
 def load(run, name):
@@ -43,7 +44,7 @@ def sel(rows, **kw):
 def fmt(x, digits=None):
     """Three significant digits (or fixed ``digits``), no trailing noise."""
     if x is None or (isinstance(x, float) and np.isnan(x)):
-        return "--"
+        return NA
     if digits is not None:
         return f"{x:.{digits}f}"
     ax = abs(x)
@@ -103,7 +104,7 @@ def table_mask(run, num, tools="bfcl:multiple:32"):
             for m, v in zip(("Compile", "Pfifty", "Mean", "Pninetynine"), vals):
                 num.add(f"mask{key}{tkname}{m}", v)
             cells += [fmt(v) for v in vals]
-        if any(c != "--" for c in cells):
+        if any(c != NA for c in cells):
             lines.append(f"{label} & " + " & ".join(cells) + " \\\\")
             text.append(f"{label:28s} " + " ".join(f"{c:>9s}" for c in cells))
         if key in ("xgr", "tg"):
@@ -137,7 +138,7 @@ def table_stream(run, num, n=32):
     llama = load(run, "stream_llama3.jsonl")
     lines, text = [], []
     for label, eng, key in STREAM_ROWS:
-        cols = [("ColdFirst", stream_value(main, xmain, eng, "cold_first_mask_ms", mode="static", n_tools=n)),
+        cols = [("Cold", stream_value(main, xmain, eng, "cold_total_ms", mode="static", n_tools=n)),
                 ("Static", stream_value(main, xmain, eng, "warm_total_ms", mode="static", n_tools=n)),
                 ("Dynamic", stream_value(main, xmain, eng, "warm_total_ms", mode="dynamic", n_tools=n)),
                 ("Disjoint", stream_value(main, xmain, eng, "warm_total_ms", mode="disjoint", n_tools=n)),
@@ -162,8 +163,9 @@ def table_stream(run, num, n=32):
             num.add(f"scale{m}{nname}Llg", llg)
             num.add(f"ratio{m}{nname}Xgr", xg / tg, 1 if xg / tg < 10 else 0)
             num.add(f"ratio{m}{nname}Llg", llg / tg, 1)
-        cold_tg = stats(sel(main, engine="toolgrammar_cpp", mode="static", n_tools=nn), "cold_first_mask_ms")[0]
-        cold_xg = best_xgr(main, "cold_first_mask_ms", mode="static", n_tools=nn)[0]
+        # the first request on a fresh engine, in full (its first mask alone would favour a lazy engine)
+        cold_tg = stats(sel(main, engine="toolgrammar_cpp", mode="static", n_tools=nn), "cold_total_ms")[0]
+        cold_xg = best_xgr(main, "cold_total_ms", mode="static", n_tools=nn)[0]
         num.add(f"cold{nname}Tg", cold_tg)
         num.add(f"cold{nname}Xgr", cold_xg)
         num.add(f"ratioCold{nname}Xgr", cold_xg / cold_tg, 1 if cold_xg / cold_tg < 10 else 0)
@@ -251,12 +253,12 @@ def table_e2e(run, num):
             ("XGrammar, the same", XG1, "argmax", True, "xgroverlap")]
     data = {m: load(run, f"e2e_{m}.jsonl") for m in ("hf", "minitorch")}
     for label, eng, apply, overlap, key in spec:
-        cells, valid_cell = [], "--"
+        cells, valid_cell = [], NA
         for model, mname in (("hf", "Hf"), ("minitorch", "Mt")):
             rows = [r for r in data[model] if r["engine"] == eng and r["apply"] == apply and r["overlap"] == overlap
                     and r["tools"] == "demo" and r["format"] == "json" and r["grammar"] == "dispatched"]
             if not rows:
-                cells += ["--"] * 3
+                cells += [NA] * 3
                 continue
             valid = stats(rows, "valid_rate")[0] * rows[0]["requests"]
             vals = [stats(rows, "decode_tokens_per_s")[0], stats(rows, "mask_ms_per_step")[0] * 1e3,
@@ -268,11 +270,11 @@ def table_e2e(run, num):
             num.add(f"etoe{key}{mname}Compile", stats(rows, "compile_ms_total")[0])
             num.add(f"etoe{key}{mname}Forward", stats(rows, "forward_ms")[0])
             num.add(f"etoe{key}{mname}MaxMask", stats(rows, "mask_ms_max")[0])
-            if valid_cell == "--":
+            if valid_cell == NA:
                 valid_cell = f"{valid:.0f}/{rows[0]['requests']}"
-            cells += [fmt(vals[0]), "--" if eng == "none" else fmt(vals[1]),
-                      "--" if eng == "none" else fmt(vals[2], 2 if vals[2] < 10 else 1)]
-        if any(c != "--" for c in cells):
+            cells += [fmt(vals[0]), NA if eng == "none" else fmt(vals[1]),
+                      NA if eng == "none" else fmt(vals[2], 2 if vals[2] < 10 else 1)]
+        if any(c != NA for c in cells):
             if key != "naive":      # five digits of microseconds do not fit the column; the text gives its numbers
                 lines.append(f"{label} & " + " & ".join(cells) + " \\\\")
             text.append(f"{label:28s} {valid_cell:>5s} " + " ".join(f"{c:>8s}" for c in cells))
@@ -332,6 +334,25 @@ def extra_numbers(run, num):
         num.add(f"timeDisjoint{ov.capitalize()}", stats(rows, "warm_total_ms")[0])
     for eng, ename in (("toolgrammar_cpp", "Tg"), (NOLAZY, "Nolazy"), ("toolgrammar_cpp_eager", "Eager"), (XG1, "Xgr")):
         num.add(f"maxMask{ename}", stats(sel(main, engine=eng, mode="dynamic", n_tools=32), "warm_max_mask_ms")[0])
+    # the development branch of XGrammar on one thread, without its JIT compilation
+    num.add("streamxgrmainDynamic", stats(sel(load(run, "stream_xgr_main.jsonl"), engine=XG1, mode="dynamic", n_tools=32),
+                                          "warm_total_ms")[0])
+    # dispersion over the repeats: standard deviation relative to the mean, for the cells of the stream table
+    rel = []
+    for eng in ("toolgrammar_cpp", XG1, "llguidance"):
+        for mode in ("static", "dynamic", "disjoint"):
+            m, sd, k = stats(sel(main, engine=eng, mode=mode, n_tools=32), "warm_total_ms")
+            if k > 1:
+                rel.append(100 * sd / m)
+    if rel:
+        num.add("streamRelSdMin", min(rel), 0)
+        num.add("streamRelSdMax", max(rel), 0)
+    # share of the mask lists in the memory the engine accounts for, at the end of the BFCL stream
+    bfcl = [r for r in load(run, "stream_bfcl.jsonl") if r["tokenizer"] == "gpt2" and r["mode"] == "native"]
+    share = [100 * r["store_bytes"] / r["memory_bytes"] for r in sel(bfcl, engine="toolgrammar_cpp")
+             if r.get("store_bytes") and r.get("memory_bytes")]
+    if share:
+        num.add("memMaskShare", float(np.mean(share)), 0)
     mem = load(run, "memory.jsonl")
     llg = sel(mem, engine="llguidance", tokenizer="gpt2")
     if llg:

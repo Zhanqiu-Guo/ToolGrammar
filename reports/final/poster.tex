@@ -186,8 +186,8 @@ The caches of tools and of whole grammars matter less once tools are lazy.
 
 \smallskip
 A cached mask takes about a microsecond. The slow steps of \sys{} build the argument grammar of
-a tool, and in a decode loop they run in parallel with the forward pass. With the PyTorch GPT-2
-the grammar costs \etoetgoverlapHfShare\% of a step.
+a tool, and a decode loop can run them in parallel with the forward pass. With the PyTorch GPT-2
+the grammar costs \etoetgcppHfShare\% of a step.
 }
 
 \block{A Defect Found in XGrammar}{
@@ -204,8 +204,8 @@ once. We prepared it for the upstream project.
 \item The cost of constrained tool calling is the grammar work of a request, not the mask.
 \item That work was bookkeeping. The schema compiler, the FOLLOW sets and thread wake-ups cost
   more than the classification they served.
-\item Lazy grammars lose on static tool sets, and on real BFCL requests our memory is close
-  to that of XGrammar.
+\item XGrammar stays faster on static tool sets, where laziness does not pay, and on real BFCL
+  requests our memory is of the same order as that of XGrammar.
 \end{itemize}
 }
 \end{columns}
