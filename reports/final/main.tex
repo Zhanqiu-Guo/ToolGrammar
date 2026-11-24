@@ -144,7 +144,7 @@ XGrammar is integrated in the serving systems vLLM, SGLang, TensorRT-LLM and
 MLC-LLM~\cite{xgrammarcode}. Our measurements of the alternatives explain why this design
 spread. Table~\ref{tab:mask} places all engines on the same 32-tool grammar. The index of
 Outlines takes \maskoutlinesGCompile\ms{} to build for GPT-2 and \maskoutlinesLCompile\ms{} for
-the 128K tokens of Llama-3, about two orders of magnitude more than XGrammar. lm-format-enforcer needs no compilation but spends
+the 128K tokens of Llama-3, about two orders of magnitude more than XGrammar. lm-format-enforcer has almost no compilation step but spends
 \masklmfeGMean\us{} per mask on average, and it rejected \lmfeRejected{} of \lmfeTraces{} valid
 calls in our traces. XGrammar keeps masks at about one microsecond with a compilation in the
 tens of milliseconds, and it supports context-free grammars. llguidance shows that the
@@ -338,8 +338,8 @@ to \maskcachedpyGMean\us{}, and the C++ core to \maskstagetwoGMean\us{}. With al
 classified at compile time, our 99th percentile is \masktgeagerGPninetynine\us{} for GPT-2,
 below the \maskxgrGPninetynine\us{} of XGrammar, while our median is
 \masktgeagerGPfifty\us{} against \maskxgrGPfifty\us{}. For Llama-3 our tail is longer than
-that of XGrammar, \masktgeagerLPninetynine\us{} against \maskxgrLPninetynine\us{}, because
-more context-dependent tokens are checked at run time. The lazy engine compiles this grammar
+that of XGrammar, \masktgeagerLPninetynine\us{} against \maskxgrLPninetynine\us{}, which
+we attribute to the context-dependent tokens that we check at run time. The lazy engine compiles this grammar
 in \masktgGCompile\ms{} instead of \maskxgrGCompile\ms{} and moves the work into the masks.
 Its mean mask rises to \masktgGMean\us, and its 99th percentile of \masktgGPninetynine\us{}
 is the step in which the argument grammar of a tool is built. Figure~\ref{fig:latency} shows
@@ -427,7 +427,7 @@ Table~\ref{tab:e2e} answers RQ4 with two backbones. A decode step of the MiniTor
 We use the PyTorch backbone to see the grammar next to a fast model. Without a constraint no
 output is a valid call and every request runs to the token limit. With a constraint
 \etoetgHfValid{} of 8 requests end in a valid call, for every engine, and the remaining request
-reaches the token limit inside an unbounded array. The naive engine cuts the throughput of the
+reaches the token limit. The naive engine cuts the throughput of the
 MiniTorch backbone from \etoenoneMtToks{} to \etoenaiveMtToks{} tokens per second. With the
 mask cache the grammar costs \etoetgMtMicros\us{} per step, which is \etoetgMtShare\% of a
 MiniTorch step and \etoetgHfShare\% of a PyTorch step. Most of this time was the NumPy mask
@@ -437,8 +437,8 @@ PyTorch step from \etoetgHfMicros{} to \etoetgoverlapHfMicros\us.
 
 On 20 BFCL requests, each with its own tools, \validBfclTgHf{} constrained outputs are valid
 and no unconstrained one is. Without dispatch between the name and the arguments,
-\validBfclUndispatchedHf{} of 20 are valid, because GPT-2 names one tool and fills in the
-arguments of another. With structural tags and a forced call, neither \sys{} nor XGrammar
+\validBfclUndispatchedHf{} of 20 are valid, because GPT-2 can then name one tool and fill in
+the arguments of another. With structural tags and a forced call, neither \sys{} nor XGrammar
 produces a valid call, because under the any-whitespace layout of XGrammar's tags greedy
 GPT-2 emits newlines inside the arguments until the token limit. With
 compact separators inside the tag, which only our engine offers, \validTagsCompactHf{} of 8
