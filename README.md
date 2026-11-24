@@ -13,7 +13,7 @@ reimplement the core mechanisms of
 compilation) on top of a MiniTorch GPT-2. We compare against the
 [official implementation](https://github.com/mlc-ai/xgrammar).
 
-## Status (2026-10-21)
+## Status (2026-11-24)
 
 | Component | State |
 |---|---|
@@ -27,10 +27,17 @@ compilation) on top of a MiniTorch GPT-2. We compare against the
 | C++ core (`cached_cpp`, `toolgrammar_cpp`): parser, classification, mask store, matcher | ✅ done, bit-identical to Python and XGrammar ([results](results/2026-10-21_cpp_port/README.md)) |
 | MiniTorch inference performance (memory pool, resident weights) | ✅ decode step 1,509 → 171 ms ([details](docs/CHANGES.md#4-minitorch-inference-performance-decode-step-1509-ms--171-ms-on-a-v100)) |
 
+| Final phase: per-tool compile cache, integer FOLLOW sets, first-byte filter, string prewarm, lazy per-tool argument grammars | ✅ done, bit-identical ([what changed and why](docs/CHANGES.md#11-final-evaluation-like-for-like-baselines-decode-loop-integration-instrumentation-2026-11-24)) |
+| Decode loop: mask applied in C++, masked argmax, mask computed during the forward pass | ✅ done |
+| Other engines behind the same interface (`llguidance`, `outlines`, `lmfe`) and XGrammar thread / JIT options | ✅ done |
+| Final evaluation on one workstation, tables and figures generated from the raw rows | ✅ done ([results](results/2026-11-24_final/README.md), [report](reports/final/main.pdf), [poster](reports/final/poster.pdf)) |
+
 Stages 1–3 (`naive`, `cached`, `toolgrammar`) are implemented and bit-identical to
 XGrammar, in Python (reference) and C++ (`*_cpp` engines). Every change relative to hw4 is listed in
 [docs/CHANGES.md](docs/CHANGES.md). Review of 2026-10-29 (report corrections, fixes, open
-items): [docs/HANDOFF.md](docs/HANDOFF.md).
+items): [docs/HANDOFF.md](docs/HANDOFF.md). The numbers of the final report come from
+`scripts/run_final.sh`; the mid-term numbers in the older result directories were measured on a
+different machine and are not comparable with them.
 
 ---
 
@@ -215,6 +222,16 @@ python scripts/bench_mask.py --engines cached_cpp xgrammar@max_threads=1 llguida
 # end-to-end: throughput, overhead vs. unconstrained, schema-valid rate
 python scripts/bench_e2e.py --engines none xgrammar --tools demo --n 8
 python scripts/bench_e2e.py --engines none xgrammar --tools bfcl:multiple --bfcl-queries --n 20
+
+# engine options are part of the engine name: name@key=value,...
+python scripts/bench_compile.py --engines toolgrammar_cpp toolgrammar_cpp@lazy_tools=false \
+    xgrammar@max_threads=1 llguidance --n-tools 32 --mode static dynamic disjoint
+
+# the whole final evaluation (resumable; stages are listed at the top of the script), then the
+# tables, numbers and figures of the report from its raw rows
+OUT=results/<run> scripts/run_final.sh
+python scripts/make_tables.py results/<run> --out reports/final/gen --show
+python scripts/make_figures.py results/<run> --out reports/final/figs
 
 # batch jobs
 mkdir -p logs && sbatch scripts/slurm/test_gpu.sh      # full test suite on a V100

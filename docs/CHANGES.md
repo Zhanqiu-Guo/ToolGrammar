@@ -304,7 +304,26 @@ a FOLLOW table as long as the engine's rule table.
 | [mod] | `toolgrammar/grammar/ir.py` | `first_follow_masks` returns dicts over the rules considered and takes `seed` = FOLLOW(root), so a sub-grammar's FOLLOW sets can be computed alone (FOLLOW is additive in its sources) | cost follows the rules considered, not the rule table |
 | [mod] | `toolgrammar/grammar/cpp.py` | `LazyToolEntry.follow`: FOLLOW sets of a tool's argument rules, computed once when the tool is built (an argument value is always followed by the call's closing brace); a request's FOLLOW sets are the envelope's, read off its shape, united with those of its built tools; `_activate()` hands a view only the tools built since it last looked | FOLLOW phase of a 32-tool request 0.23 -> 0.03 ms; lazy build of a tool 0.49 -> 0.25 ms; BFCL stream mean 0.45 -> 0.34 ms per request |
 | [mod] | `toolgrammar/csrc/core.cpp` | `View` keeps FOLLOW ids in a hash map (was a vector indexed by rule id); `View::activate(tool, rules, ids)` replaces the full refresh and clears resolved positions only if a FOLLOW id changed | no per-view table of the engine's rule count |
-| [mod] | `scripts/bench_compile.py` | an external engine that rejects a valid call ends that request and is counted (`rejected_requests`); our engines and XGrammar still must accept | llguidance rejects 9 of 1,053 BFCL calls |
+| [mod] | `scripts/bench_compile.py` | an external engine that rejects a valid call ends that request and is counted (`rejected_requests`); our engines and XGrammar still must accept | llguidance rejects a few of the 1,053 BFCL calls (6 in the final run) |
+
+### Evaluation driver, measurement hygiene, report assets
+The final numbers come from one script, run from a frozen checkout so that the code under test
+cannot change while it is measured. A first complete run showed rare requests of 50 ms or more in
+every engine that allocates Python objects. They were full (generation 2) collections of the
+Python garbage collector, which scan every tracked object of the process (tokenizer, PyTorch), and
+not engine work: 51 ms with a normal heap, 0.9 ms after `gc.freeze()`. The benchmarks now collect
+and freeze before each timed cell, for every engine; the collector stays enabled. The first run is
+kept as `results/2026-11-24_first_run/` and the report states the number of affected requests.
+
+| | File | Change | Why |
+|---|---|---|---|
+| [new] | `scripts/run_final.sh` | every experiment of the final report as a named stage (mask microbenchmarks, request streams, ablations, threads, memory, profile, end to end, verification pass); a `.done_<stage>` marker per finished stage, so an interrupted run resumes; waits for a quiet machine before timing; `BEFORE=<checkout>` measures the pre-optimization engine with the current scripts | one command reproduces the report |
+| [mod] | `scripts/_bootstrap.py` | `TOOLGRAMMAR_ROOT` selects the checkout whose `toolgrammar` package is imported; `settle_gc()` = `gc.collect(); gc.freeze()` | measure an old commit with today's benchmark; keep full collections of unrelated objects out of the timings |
+| [mod] | `scripts/bench_mask.py`, `bench_compile.py`, `bench_e2e.py`, `profile_compile.py` | `settle_gc()` before each timed cell | full collections of unrelated objects stay out of the timings |
+| [new] | `scripts/make_tables.py` | reads a results directory and writes `reports/final/gen/tab_*.tex` and `gen/numbers.tex` (one TeX macro per number used in the text, including code size and the garbage-collection counts of the first run) | no number in the report is typed by hand |
+| [new] | `scripts/make_figures.py` | `stream_scaling` (three stream modes and the BFCL stream), `mask_latency` (two vocabularies, one-panel copies for a report column and the poster), `compile_breakdown`, `xgr_threads`, `e2e_step`, `bfcl_stream` | figures of the report and the poster |
+| [new] | `reports/final/main.tex`, `poster.tex`, `gen/`, `figs/` | final report (MLSys template) and poster (A0 landscape, tikzposter) | deliverables |
+| [new] | `results/2026-11-24_final/`, `results/2026-11-24_first_run/` | raw rows of the final run and of the first run | every table and figure can be regenerated |
 
 ### Tests
 | | File | What |
