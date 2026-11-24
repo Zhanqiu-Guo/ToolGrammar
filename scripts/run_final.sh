@@ -12,7 +12,8 @@
 # for the before/after stages; skipped when unset), EXTERNAL (other engines for the mask
 # benchmark; needs llguidance, outlines-core and lm-format-enforcer), XGR_MAIN_PY (a python
 # whose xgrammar is a build of upstream main, for XGrammar's own JIT compilation; skipped when
-# unset), BFCL_REQUESTS (length of the BFCL stream).
+# unset), XGR_AB (directory with the upstream before/after measurements), BFCL_REQUESTS (length
+# of the BFCL stream).
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PY="${PY:-python}"
@@ -175,17 +176,24 @@ before() {
         --overlap medium --complexity nested --mode static dynamic disjoint --repeats "$REPEATS" --out "$here/$OUT/before_stream_llama3.jsonl"
     $PY scripts/bench_mask.py --engines cached_cpp toolgrammar_cpp toolgrammar_cpp_eager --check-against $XG1 \
         --tokenizers gpt2 llama3 --tools $MASK_TOOLS --traces 20 --repeats "$REPEATS" --out "$here/$OUT/before_mask_json.jsonl"
+    # the profiler was written later: run a copy inside the old checkout, so it imports the old engine
+    cp "$here/scripts/profile_compile.py" scripts/profile_compile.py
     for mode in static dynamic disjoint; do
-      $PY "$here/scripts/profile_compile.py" --n-tools 32 --mode $mode --engines toolgrammar_cpp toolgrammar_cpp_eager \
+      $PY scripts/profile_compile.py --n-tools 32 --mode $mode --engines toolgrammar_cpp toolgrammar_cpp_eager \
           --repeats "$REPEATS" --out "$here/$OUT/before_profile.jsonl"
     done
     git describe --always > "$here/$OUT/before_commit.txt" )
+  # every "before" row must come from the old code
+  old=$(cat "$OUT/before_commit.txt")
+  for f in before_stream_main before_stream_llama3 before_profile; do
+    if grep -v "\"commit\": \"$old" "$OUT/$f.jsonl" | grep -q commit; then echo "$f.jsonl has rows from another commit"; return 1; fi
+  done
 }
 
 # ---------------------------------------------------------------- end to end (RQ4)
 E2E_ENGINES="none cached_cpp toolgrammar toolgrammar_cpp $NOLAZY toolgrammar_cpp_eager $XG1"
-e2e_backbone() {     # e2e_backbone <model> <tag>
-  local model="$1" f="$OUT/e2e_$1.jsonl"
+e2e_backbone() {     # e2e_backbone <model> <repeats of the validity workloads>
+  local model="$1" f="$OUT/e2e_$1.jsonl" V="${2:-$E2E_REPEATS}"
   # mid-term setting (NumPy mask application), then the C++ paths and overlap
   $PY scripts/bench_e2e.py --model $model --engines $E2E_ENGINES --tools demo --n 8 --apply numpy --repeats "$E2E_REPEATS" --out "$f"
   $PY scripts/bench_e2e.py --model $model --engines cached_cpp toolgrammar_cpp $XG1 --tools demo --n 8 --apply cpp --repeats "$E2E_REPEATS" --out "$f"
@@ -193,17 +201,18 @@ e2e_backbone() {     # e2e_backbone <model> <tag>
   $PY scripts/bench_e2e.py --model $model --engines cached_cpp toolgrammar_cpp toolgrammar_cpp@prewarm=false $XG1 --tools demo --n 8 --apply argmax --overlap --repeats "$E2E_REPEATS" --out "$f"
   $PY scripts/bench_e2e.py --model $model --engines toolgrammar_cpp@prewarm=false --tools demo --n 8 --apply argmax --repeats "$E2E_REPEATS" --out "$f"
   # dispatch ablation
-  $PY scripts/bench_e2e.py --model $model --grammar undispatched --engines toolgrammar_cpp $XG1 --tools demo --n 8 --apply cpp --repeats "$E2E_REPEATS" --out "$f"
+  $PY scripts/bench_e2e.py --model $model --grammar undispatched --engines toolgrammar_cpp $XG1 --tools demo --n 8 --apply cpp --repeats "$V" --out "$f"
   # BFCL: each request has its own tools
-  $PY scripts/bench_e2e.py --model $model --engines none cached_cpp toolgrammar_cpp $XG1 --tools bfcl:multiple --bfcl-queries --n 20 --apply cpp --repeats "$E2E_REPEATS" --out "$f"
-  $PY scripts/bench_e2e.py --model $model --grammar undispatched --engines toolgrammar_cpp $XG1 --tools bfcl:multiple --bfcl-queries --n 20 --apply cpp --repeats "$E2E_REPEATS" --out "$f"
+  $PY scripts/bench_e2e.py --model $model --engines none cached_cpp toolgrammar_cpp $XG1 --tools bfcl:multiple --bfcl-queries --n 20 --apply cpp --repeats "$V" --out "$f"
+  $PY scripts/bench_e2e.py --model $model --grammar undispatched --engines toolgrammar_cpp $XG1 --tools bfcl:multiple --bfcl-queries --n 20 --apply cpp --repeats "$V" --out "$f"
   # structural tags: the template opens the call, the model picks the tool
   $PY scripts/bench_e2e.py --model $model --format tags --force-call --engines none toolgrammar_cpp $XG1 \
-      toolgrammar_cpp@tag_any_whitespace=false cached_cpp@tag_any_whitespace=false --tools demo --n 8 --apply cpp --repeats "$E2E_REPEATS" --out "$f"
+      toolgrammar_cpp@tag_any_whitespace=false cached_cpp@tag_any_whitespace=false --tools demo --n 8 --apply cpp --repeats "$V" --out "$f"
   $PY scripts/bench_e2e.py --model $model --format tags --engines none toolgrammar_cpp $XG1 --tools demo --n 8 --apply cpp --out "$f"
 }
 e2e_hf() { e2e_backbone hf; }
-e2e_minitorch() { e2e_backbone minitorch; }
+# greedy decoding is deterministic, so the validity workloads run once on the slow backbone
+e2e_minitorch() { e2e_backbone minitorch 1; }
 e2e_naive() {        # vocabulary-wide checking end to end (slow), with and without overlap
   $PY scripts/bench_e2e.py --model minitorch --engines naive --tools demo --n 8 --apply numpy --repeats "$E2E_REPEATS" --out "$OUT/e2e_minitorch.jsonl"
   $PY scripts/bench_e2e.py --model minitorch --engines naive --tools demo --n 8 --apply numpy --overlap --out "$OUT/e2e_minitorch.jsonl"
@@ -212,10 +221,14 @@ e2e_naive() {        # vocabulary-wide checking end to end (slow), with and with
 step_profile() {     # where a MiniTorch decode step goes
   $PY scripts/profile_step.py > "$OUT/profile_step.txt" 2>&1
 }
+xgr_upstream() {     # upstream XGrammar with and without our thread-pool patch (measured by recon/ab.sh)
+  [ -n "${XGR_AB:-}" ] || { echo "XGR_AB not set"; return 0; }
+  mkdir -p "$OUT/xgrammar_upstream" && cp "$XGR_AB"/ab_*.txt "$OUT/xgrammar_upstream/"
+}
 
 ALL="mask_json mask_tags mask_dispatch mask_python mask_external stream_main stream_grid stream_ablation stream_llama3
      stream_bfcl stream_threads stream_xgr_main memory profile before e2e_hf e2e_minitorch step_profile stream_verify
-     mask_naive e2e_naive"
+     mask_naive e2e_naive xgr_upstream"
 $PY - <<'EOF' > "$OUT/env.json"
 import json
 from toolgrammar.eval.sysinfo import system_info

@@ -1,0 +1,640 @@
+%%%%%%%% 11-868 final report, based on the MLSys 2024 template used for the proposal %%%%%%%%
+% Every number in this report is generated from results/<run> by scripts/make_tables.py
+% (gen/numbers.tex, gen/tab_*.tex) and scripts/make_figures.py (figs/). Do not type numbers by hand.
+
+\documentclass{article}
+
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage[T1]{fontenc}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=1.4em}
+\setlength{\tabcolsep}{3pt}
+\newcommand{\sys}{\textsc{ToolGrammar}}
+\newcommand{\us}{\,\textmu s}
+\newcommand{\ms}{\,ms}
+\newcommand{\x}{$\times$}
+
+\lstset{basicstyle=\ttfamily\scriptsize, columns=fullflexible, keepspaces=true, breaklines=true,
+  frame=single, framerule=0.3pt, rulecolor=\color{black!35}, xleftmargin=2pt, xrightmargin=2pt,
+  aboveskip=4pt, belowskip=2pt, showstringspaces=false, upquote=true}
+
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+\usepackage[accepted]{mlsys2024}
+\makeatletter
+\renewcommand{\Notice@String}{11-868 Large Language Model Systems, Fall 2026. Course project final report.}
+\makeatother
+
+\input{gen/numbers}
+
+\mlsystitlerunning{ToolGrammar: Grammar-Constrained Decoding for Tool Calling in MiniTorch}
+
+\begin{document}
+
+\twocolumn[
+\mlsystitle{ToolGrammar: Efficient Grammar-Constrained Decoding for Schema-Valid Tool Calling in MiniTorch}
+
+\begin{mlsysauthorlist}
+\mlsysauthor{Boyao Wang}{to}
+\mlsysauthor{Zhanqiu Guo}{to}
+\end{mlsysauthorlist}
+
+\mlsysaffiliation{to}{Machine Learning Department, Carnegie Mellon University, Pittsburgh, United States}
+
+\mlsyscorrespondingauthor{Boyao Wang}{bryanw2@andrew.cmu.edu}
+\mlsyscorrespondingauthor{Zhanqiu Guo}{zhanqiug@andrew.cmu.edu}
+
+\mlsyskeywords{Structured Generation, Grammar-Constrained Decoding, Tool Calling, MiniTorch}
+
+\vskip 0.3in
+
+\begin{abstract}
+Grammar-constrained decoding makes every tool call of an LLM agent valid for the tool's JSON
+Schema, at the price of a token mask at every decoding step and a grammar compilation for every
+new tool set. We build \sys{}, a constrained decoding engine for a MiniTorch GPT-2 that
+reimplements the token mask cache of XGrammar and the dispatch and just-in-time ideas of
+XGrammar-2, with masks that are bit-identical to the official implementation. We then profile it
+and change where the work is done. Grammar fragments are shared by content, a tool is compiled
+once per engine, and the argument grammar of a tool is built only when a call first enters it.
+With 32 tools per request and tool sets that change between requests, \sys{} spends
+\scaleDynamicThirtyTwoTg\ms{} of grammar time per request, against
+\scaleDynamicThirtyTwoXgr\ms{} for XGrammar 0.2.8 at its best thread setting and
+\scaleDynamicThirtyTwoLlg\ms{} for llguidance. On a stream of \bfclRequests{} real requests
+from BFCL the gain over XGrammar is \ratioBfclXgr\x{}. In the decode loop the grammar costs
+less than 1\% of a step.
+\end{abstract}
+]
+
+\printAffiliationsAndNotice{Authors are listed in no particular order. }
+
+\section{Introduction and Motivation}
+LLM agents act through tool calls. A tool call is a structured output such as
+\texttt{\{"name": "get\_weather", "arguments": \{...\}\}}, and it must follow the JSON Schema of
+the tool it names. Unconstrained decoding gives no such guarantee. In our runs a pretrained
+GPT-2 produced no valid call for any of our requests without a constraint. Grammar-constrained
+decoding removes this failure by construction. At step $t$ a grammar engine computes a mask
+$m_t(v)\in\{0,1\}$ over the vocabulary from the parser state and applies it to the logits
+before sampling, so only tokens that keep the output valid can be chosen.
+
+The mask is a systems problem for two reasons. First, it sits on the critical path of every
+decoding step. A naive engine runs every token of the vocabulary through the parser, which
+takes \naiveGMeanMs\ms{} per step for the 50K tokens of GPT-2 in our implementation, more
+than a forward pass of the model. Second, the grammar is not static. An agent framework sends
+its tool list with every request, the list changes as tools are added or selected, and
+deployments expose dozens to hundreds of tools. An engine that compiles one grammar per request
+repeats almost all of its work, and an engine that precomputes masks for every tool pays for
+tools that the call never uses.
+
+We build \sys{}, a grammar-constrained decoding module for MiniTorch, and we evaluate it
+against the official XGrammar implementation and three other engines on one harness. Our
+contributions are as follows.
+\begin{enumerate}
+\item We extend the MiniTorch GPT-2 of the assignments into an inference backbone with pretrained
+  weights, a KV cache and a decode loop with a grammar hook. Removing allocation and copy
+  overheads made a decode step 8.8\x{} faster, and the loop can apply the mask in C++ and
+  compute it in parallel with the forward pass.
+\item We reimplement the JSON Schema compiler, the pushdown matcher and the adaptive token mask
+  cache of XGrammar~\cite{xgrammar} in Python and in C++. Every engine produces masks that are
+  bit-identical to XGrammar 0.2.8, which we check on \verifiedMaskSteps{} replayed steps.
+\item We add reuse across tools and requests in the spirit of XGrammar-2~\cite{xgrammar2}.
+  Grammar rules are addressed by the content of the sub-schema they encode, mask entries are
+  keyed by grammar position and FOLLOW set, a tool is compiled once per engine, and the
+  argument grammar of a tool is built when a call first enters it.
+\item We profile the engine and remove its bottlenecks. Between the mid-term and the final
+  version the grammar time of a warm request with 32 tools falls from
+  \profBeforeTgWarmTotal\ms{} to \profAfterTgWarmTotal\ms{}.
+\item We compare like for like. We find that the default thread setting of XGrammar makes its
+  compilation slower than a single thread on warm caches, we trace this to its thread pool, and
+  we prepared a patch for the upstream project.
+\end{enumerate}
+
+\section{Related Work and Background}
+\subsection{Constrained Decoding Engines}
+XGrammar~\cite{xgrammar} compiles a grammar to a pushdown automaton and observes that, at a
+given position of the automaton, most tokens are context-independent. Their validity does not
+depend on the stack below the current rule. XGrammar precomputes these tokens into an adaptive
+token mask cache and checks only the few context-dependent tokens at run time. It also expands
+the grammar context to shrink that set. XGrammar-2~\cite{xgrammar2} targets agents whose
+grammars change. It adds TagDispatch for tool calls embedded in free text, just-in-time (JIT)
+grammar compilation, a cross-grammar cache, an Earley parser and repetition compression. The
+release we compare against, \texttt{xgrammar} 0.2.8, already contains TagDispatch, the Earley
+parser and the cross-grammar cache, so our baseline is close to XGrammar-2. Its JIT compilation
+is optional and only exists in later versions. We measure it on a build of the development
+branch.
+
+Outlines~\cite{outlines} converts a JSON Schema to a regular expression and builds an index
+from every state of its automaton to the allowed tokens. A mask is then a table lookup, but the
+index is built over the whole vocabulary at compile time and a regular language cannot express
+recursive schemas. llguidance~\cite{llguidance} takes the opposite position. It parses with a
+derivative-based lexer and an Earley parser and computes every mask on the fly over a token
+trie, so it precomputes nothing per grammar. lm-format-enforcer~\cite{lmfe} walks a
+character-level parser together with a token prefix tree at run time, in Python.
+
+\subsection{Adoption of the XGrammar Design}
+XGrammar is integrated in the serving systems vLLM, SGLang, TensorRT-LLM and
+MLC-LLM~\cite{xgrammarcode}. Our measurements of the alternatives explain why this design
+spread. Table~\ref{tab:mask} places all engines on the same 32-tool grammar. The index of
+Outlines takes \maskoutlinesGCompile\ms{} to build for GPT-2 and \maskoutlinesLCompile\ms{} for
+the 128K tokens of Llama-3, about two orders of magnitude more than XGrammar, and the time
+grows with the number of tools. lm-format-enforcer needs no compilation but spends
+\masklmfeGMean\us{} per mask on average, and it rejected \lmfeRejected{} of \lmfeTraces{} valid
+calls in our traces. XGrammar keeps masks at about one microsecond with a compilation in the
+tens of milliseconds, and it supports context-free grammars. llguidance shows that the
+compilation can be removed altogether if a mask may cost a few microseconds more. Its
+compilation takes \maskllgGCompile\ms{} and its median mask \maskllgGPfifty\us{}. The cost that
+remains in XGrammar is therefore the compilation of grammars that change, which is the cost we
+attack.
+
+\subsection{Differences from XGrammar}
+\sys{} differs from XGrammar in what it reuses and when it compiles. A rule is named by a hash
+of the sub-schema it encodes, so a fragment that occurs in several tools, schemas or requests
+is one rule with one set of positions. A mask entry is keyed by a position and a FOLLOW set,
+which makes it exact for every grammar that reaches it with the same FOLLOW set. A tool is the
+unit of compilation. Its compiled form is cached by the text of its definition, and its
+argument grammar is not built until a call selects it. Finally, the system is small and fully
+instrumented, and a three-way harness compares the Python reference, the C++ core and the
+official XGrammar bit for bit.
+
+\section{Methodology}
+\subsection{Research Questions}
+We study four questions. RQ1 asks how much vocabulary-wide checking costs and how much of it a
+mask cache removes. RQ2 asks whether grammar work can be reused across schemas and requests
+when the tool set changes with every request. RQ3 asks whether deferring work to the moment a
+tool is called reduces the grammar time of a request, and what it costs in the worst step. RQ4
+asks what the constraint costs inside a decode loop. Correctness is a hard requirement
+throughout. Every engine must produce the masks of XGrammar 0.2.8.
+
+\subsection{Token Mask Cache}
+The JSON Schema compiler produces a grammar over bytes with literals, character classes and
+rule references, and the matcher is a pushdown automaton whose state is a set of stacks. A
+position is a place inside a rule. For every position we classify every token with the caller
+unknown. A token is accepted if some path consumes it inside the rule, rejected if every path
+fails inside the rule, and context-dependent if it only survives by leaving the rule.
+Classification walks a byte trie of the vocabulary, so a dead prefix settles its whole subtree.
+A path that leaves rule $r$ can only continue with a byte in FOLLOW$(r)$, which rejects most
+boundary-crossing tokens at compile time. This is the context expansion of XGrammar. An entry
+stores the shorter of the accepted and rejected lists, and when the rejected list is the short
+one it also stores the accepted set as a bitmask. At run time the mask is the union of the
+cached sets over the live stacks, and only the context-dependent tokens are checked against the
+real stack.
+
+\subsection{Sharing Across Tools and Requests}
+All grammars of an engine live in one rule table and all mask entries in one store. Because
+rules are content-addressed, the string rule, the number rule and any sub-object that two
+tools share are the same rules, and their entries are computed once. FOLLOW sets that lie
+inside the standard follow set of a JSON value are widened to that set. Widening is sound,
+because a larger FOLLOW set only leaves more tokens to the run-time check, and it lets the
+expensive string and number entries serve every grammar. A cache of whole grammars serves a
+tool list that repeats. A second cache holds the compiled form of each tool, keyed by the text
+of its definition, so that a tool that returns in a later request costs one hash lookup.
+
+\subsection{Lazy Tool Grammars}
+\label{sec:lazy}
+A call names one tool, so most of the argument grammars in a request are never used. \sys{}
+therefore gives a request the following grammar, where \texttt{args\_k} is declared but has no
+body.
+\begin{lstlisting}
+root     ::= head choice
+head     ::= "{\"name\": "
+choice   ::= branch_1 | ... | branch_n
+branch_k ::= "\"<name_k>\"" tail_k
+tail_k   ::= ", \"arguments\": " args_k "}"
+\end{lstlisting}
+The language is the one of the dispatched tool-call schema. At compile time we classify the
+positions of the head and of the tool names. When the parser first has to enter
+\texttt{args\_k}, the C++ core raises an exception before it commits anything, the Python layer
+compiles the argument grammar of that tool, and the interrupted operation is repeated. The
+positions of the tool are classified at that moment as well. The FOLLOW sets of an argument
+grammar do not depend on the request, because an argument value is always followed by the
+closing brace of the call. We compute them once per tool and unite them per request, which is
+exact because FOLLOW is the least solution of a system of union constraints. The cost of a
+request thus follows the tools that are called and not the tools that are offered. One step
+remains expensive under this scheme, the first use of the string rule, whose positions walk
+most of the vocabulary trie. We classify this rule when the engine is constructed.
+
+\subsection{Decode Loop in MiniTorch}
+The backbone generalizes the decoder of the assignments to an inference-only GPT-2 with
+pretrained weights and a KV cache, and its logits match the PyTorch model. A caching device
+allocator, resident weights and the removal of host copies reduced a decode step from 1{,}509
+to 171\ms{} on a V100. The loop offers three ways to apply a mask. The first unpacks the bits
+with NumPy, the second sets the masked logits in a word-level C++ loop, and the third takes
+the argmax over the allowed tokens directly for greedy decoding. Because the mask of a step
+depends only on the tokens accepted so far, the loop can also compute it in a worker thread
+while the forward pass runs. The C++ matcher releases the interpreter lock for this purpose.
+
+\section{Implementation Details and Code Snippets}
+\subsection{Structure}
+\sys{} consists of 4{,}109 lines of Python and a C++ core of 935 lines bound with pybind11.
+The Python engines are the reference. They contain the schema compiler, the FOLLOW
+computation, the content addressing and the caches of tools and grammars. The C++ core
+contains the parser, the classifier, the mask store and the matcher. Parser frames and states
+are interned to integers, so a parser step is a function of two integers. All engines implement
+one interface with a compile call, a call that fills the next-token bitmask and a call that
+accepts a token, and they share the packed bitmask layout of XGrammar.
+
+\subsection{Classifier}
+The classifier is the inner loop of compilation. The listing below shows its core. For each
+trie node it follows only the children whose byte can leave the current parser state.
+\begin{lstlisting}[language=C++]
+while (!stack.empty()) {
+  Item it = stack.back(); stack.pop_back();
+  const TrieNode& nd = vocab.nodes[it.node];
+  accepted.insert(accepted.end(),
+                  nd.tokens.begin(), nd.tokens.end());
+  bool has_ctx = has(it.state, CTX);
+  const std::bitset<256> fb = first_bytes(it.state);
+  for (auto& [b, child] : nd.children) {
+    bool ctx = it.ctx_seen ||
+               (has_ctx && follow_set[b]);
+    int32_t nxt = fb[b] ? step_memo(it.state, b) : 0;
+    if (nxt) stack.push_back({child, nxt, ctx});
+    else if (ctx) ctx_ranges.push_back(range(child));
+  }
+}
+\end{lstlisting}
+The test \texttt{fb[b]} is the first-byte filter of Section~\ref{sec:profile}. Tokens are
+numbered in depth-first order of the trie, so the context-dependent tokens of a dead subtree
+are one range.
+
+\subsection{Lazy Rules}
+Laziness is invisible to the callers of the matcher. The wrapper below repeats an operation
+after the missing rule has been built. The same wrapper serves the mask, the accept and the
+reset call, and it also works when the mask is computed in the worker thread of the decode
+loop.
+\begin{lstlisting}[language=Python]
+def _retry(self, fn, *args):
+    while True:
+        try:
+            return fn(*args)
+        except LazyRule as e:      # raised by the C++ parser
+            self._on_lazy(int(str(e)))   # build the rule
+\end{lstlisting}
+
+\subsection{Overlap with the Forward Pass}
+The decode loop submits the mask of a step before it starts the forward pass of that step and
+collects it afterwards.
+\begin{lstlisting}[language=Python]
+pending = pool.submit(timed_fill, matcher, bitmask)
+logits = model(last_token, kv_cache)   # forward pass
+fill_time = pending.result()           # usually ready
+token = masked_argmax(logits, bitmask)
+matcher.accept_token(token)
+\end{lstlisting}
+
+\subsection{Verification}
+The test suite has 413 tests. It compares every engine with XGrammar bit for bit on random
+valid calls, fuzzes the schema language at the byte level, and compares the Python and C++
+implementations. The mask benchmarks check every mask against XGrammar while they measure, and
+a separate pass replays the request streams with the same check, which covers
+\verifiedStreamSteps{} further steps. A test also verifies that the FOLLOW sets assembled per
+tool equal a fixpoint over the whole grammar after every lazy build.
+
+\section{Experiments}
+\subsection{Setup}
+All experiments run on one workstation with an AMD Ryzen 7 9800X3D, an RTX 5080 and Ubuntu
+under WSL2, which is the machine named in the proposal. The mid-term results came from a
+different cluster and are not reused. Our engines are single-threaded. XGrammar compiles with a
+thread pool, so we report it with one thread and at the best of 1, 2, 4 and 8 threads for each
+configuration. We also report the development branch of XGrammar with its JIT compilation
+enabled, llguidance 1.9.1, outlines-core 0.2.14 and lm-format-enforcer 0.11.3. The last three
+generate their own JSON layout, so their masks cannot be compared bit for bit, and we require
+instead that they accept our valid calls.
+
+The workloads are the tools of BFCL~\cite{bfcl} and synthetic tool sets with 1 to 128 tools,
+three schema styles and three levels of shared fragments. Mask benchmarks replay tokenized
+valid calls without a model, under the tokenizers of GPT-2~\cite{gpt2} and
+Llama-3~\cite{llama3}. A request stream sends ten requests to a fresh engine. Each request
+compiles a tool set and decodes one call, and we report the grammar time of a request, which
+is the compilation plus all masks of the call. The tool set is the same in every request
+(static), sampled from a pool of twice its size (dynamic), or made of tools that no earlier
+request contained (disjoint). A warm number is the mean over requests 2 to 10. Benchmarks on
+the CPU are repeated five times with different seeds and end-to-end runs three times. Memory is
+the anonymous resident memory of a fresh process, read at the same points for every engine.
+
+\begin{table*}[t]
+\centering\small
+\caption{Compile time (ms) and time of one mask (\textmu s) on a grammar of 32 BFCL tools.
+The first block shows our engines and XGrammar, with every mask checked against XGrammar. The
+second block shows the other engines, which generate their own JSON layout. The naive engine
+checks every token at every step.}
+\label{tab:mask}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{4}{c}{GPT-2 vocabulary (50K tokens)} & \multicolumn{4}{c}{Llama-3 vocabulary (128K tokens)} \\
+\cmidrule(lr){2-5}\cmidrule(l){6-9}
+Engine & compile & median & mean & p99 & compile & median & mean & p99 \\
+\midrule
+\input{gen/tab_mask}
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Mask Latency}
+Table~\ref{tab:mask} answers RQ1. The naive engine needs \naiveGMeanMs\ms{} per mask on
+average for GPT-2 and \naiveLMeanMs\ms{} for Llama-3. The mask cache in Python reduces this
+to \maskcachedpyGMean\us{}, and the C++ core to \maskstagetwoGMean\us{}. With all positions
+classified at compile time, our 99th percentile is \masktgeagerGPninetynine\us{} for GPT-2,
+below the \maskxgrGPninetynine\us{} of XGrammar, while our median is
+\masktgeagerGPfifty\us{} against \maskxgrGPfifty\us{}. For Llama-3 our tail is longer than
+that of XGrammar, \masktgeagerLPninetynine\us{} against \maskxgrLPninetynine\us{}, because
+more context-dependent tokens are checked at run time. The lazy engine compiles this grammar
+in \masktgGCompile\ms{} instead of \maskxgrGCompile\ms{}, and its 99th percentile of
+\masktgGPninetynine\us{} is the step in which the argument grammar of a tool is built.
+Figure~\ref{fig:latency} shows the whole distribution. llguidance has no such step, but each
+of its masks costs several microseconds. Outlines has the lowest median and a mean of
+\maskoutlinesGMean\us{}, because a mask inside a string sets tens of thousands of bits one by
+one.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/mask_latency.pdf}
+\caption{Distribution of the time of one mask on 32 BFCL tools. The curve of \sys{} leaves
+the others near the 98th percentile, at the steps that build the argument grammar of a tool.}
+\label{fig:latency}
+\end{figure*}
+
+\subsection{Request Streams}
+Figure~\ref{fig:scaling} and Table~\ref{tab:stream} answer RQ2 and RQ3. With dynamic tool sets
+of 32 tools, \sys{} needs \scaleDynamicThirtyTwoTg\ms{} per request, XGrammar at its best
+thread setting needs \scaleDynamicThirtyTwoXgr\ms{} and llguidance
+\scaleDynamicThirtyTwoLlg\ms{}. The gap grows with the number of tools. At 128 tools the
+three engines need \scaleDynamicOneTwentyEightTg, \scaleDynamicOneTwentyEightXgr{} and
+\scaleDynamicOneTwentyEightLlg\ms{}. When every tool of every request is new, \sys{} still
+needs only \scaleDisjointThirtyTwoTg\ms{} at 32 tools, because it compiles the argument
+grammar of the one tool that is called. The first request on a fresh engine reaches its first
+mask after \coldThirtyTwoTg\ms{}, against \coldThirtyTwoXgr\ms{} for XGrammar. With a static
+tool set all engines serve a request from a cache of whole grammars, and \sys{} and XGrammar
+are close, at \scaleStaticThirtyTwoTg{} and \scaleStaticThirtyTwoXgr\ms{}.
+
+The JIT compilation of the XGrammar development branch lowers its time to the first mask but
+raises the grammar time of a request to \streamxgrjitDynamic\ms{} at 32 tools, because the
+masks it defers are then computed one state at a time. We did not tune this mode, and it is a
+development snapshot.
+
+The BFCL stream is the most realistic workload and the least favorable to us. Its requests
+carry \bfclToolsPerRequest{} tools on average and their tool sets recur, so the cache of whole
+grammars of every engine is effective. \sys{} needs \streamtgBfcl\ms{} per request, XGrammar
+\streamxgroneBfcl\ms{} and llguidance \streamllgBfcl\ms{}. The gain over XGrammar is
+\ratioBfclXgr\x{} here, far from the gains on large tool sets. llguidance rejected
+\bfclRejectedLlg{} of the \bfclRequests{} valid calls.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/stream_scaling.pdf}
+\caption{Grammar time per warm request, which is the compilation plus all masks of one call,
+as a function of the number of tools in the request, for the GPT-2 vocabulary. XGrammar is
+shown at the best of 1, 2, 4 and 8 compile threads for each point.}
+\label{fig:scaling}
+\end{figure*}
+
+\begin{table}[t]
+\centering\small
+\caption{Grammar time per request in ms with 32 tools. The first column is the time to the
+first mask of the first request on a fresh engine. The other columns are warm requests. The
+last column is the stream of \bfclRequests{} BFCL requests.}
+\label{tab:stream}
+\footnotesize
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& & \multicolumn{3}{c}{GPT-2} & Llama-3 & BFCL \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-6}\cmidrule(l){7-7}
+Engine & cold & static & dyn. & disj. & dyn. & stream \\
+\midrule
+\input{gen/tab_stream}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{End-to-End Decoding}
+Table~\ref{tab:e2e} answers RQ4 with two backbones. A decode step of the MiniTorch GPT-2 takes
+\etoenoneMtForward\ms{} on the RTX 5080, and one of the PyTorch model \etoenoneHfForward\ms.
+We use the PyTorch backbone to see the grammar next to a fast model. Without a constraint no
+output is a valid call and every request runs to the token limit. With a constraint
+\etoetgHfValid{} of 8 requests end in a valid call, for every engine, and the remaining request
+reaches the token limit inside an unbounded array. The naive engine cuts the throughput of the
+MiniTorch backbone from \etoenoneMtToks{} to \etoenaiveMtToks{} tokens per second. With the
+mask cache the grammar costs \etoetgMtMicros\us{} per step, which is \etoetgMtShare\% of a
+MiniTorch step and \etoetgHfShare\% of a PyTorch step. Most of this time was the NumPy mask
+application. Applying the mask in C++, taking the argmax over the allowed tokens directly and
+computing the mask during the forward pass reduce the grammar time on the critical path of a
+PyTorch step from \etoetgHfMicros{} to \etoetgoverlapHfMicros\us.
+
+On 20 BFCL requests, each with its own tools, \validBfclTgHf{} constrained outputs are valid
+and no unconstrained one is. Without dispatch between the name and the arguments,
+\validBfclUndispatchedHf{} of 20 are valid, because GPT-2 names one tool and fills in the
+arguments of another. With structural tags and a forced call, neither \sys{} nor XGrammar
+produces a valid call. Their masks are identical, and under the any-whitespace layout of
+XGrammar's tags greedy GPT-2 emits newlines inside the arguments until the token limit. With
+compact separators inside the tag, which only our engine offers, \validTagsCompactHf{} of 8
+calls are valid.
+
+\begin{table}[t]
+\centering\small
+\caption{End-to-end decoding of 8 requests over 4 tools with greedy GPT-2. We report the
+valid calls, the decode throughput in tokens per second, the grammar time per step in
+\textmu s and its share of the step in percent. The rows above the line apply the mask with
+NumPy.}
+\label{tab:e2e}
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{4}{c}{PyTorch GPT-2} & \multicolumn{4}{c}{MiniTorch GPT-2} \\
+\cmidrule(lr){2-5}\cmidrule(l){6-9}
+Configuration & valid & tok/s & \textmu s & \% & valid & tok/s & \textmu s & \% \\
+\midrule
+\input{gen/tab_e2e}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Analysis and Ablations}
+\subsection{Compile Time Profile}
+\label{sec:profile}
+We profiled the mid-term engine before changing it. As shown in
+Figure~\ref{fig:breakdown}, a warm request with 32 tools took \profBeforeTgWarmTotal\ms, of
+which \profBeforeTgWarmSchema\ms{} was the schema compiler in Python and
+\profBeforeTgWarmFollow\ms{} the FOLLOW computation in Python. Classification in C++, which we
+had assumed to be the bottleneck, took \profBeforeTgWarmClassify\ms. On new tools the
+classifier was slow for a different reason. It took \profBeforeTgNewPerPosition\us{} per
+position because it tried every first byte of the trie root, which is
+\profBeforeTgNewStepsPerPosition{} parser steps per position, almost all of them dead.
+
+Each finding led to one change. The schema compiler recomputed a canonical form at every level
+of a schema and recompiled tools it had already seen. We made the canonical form linear and
+added the cache of compiled tools. FOLLOW sets are now computed on integers used as bit sets.
+The classifier asks which bytes can leave a parser state before it steps, which brings the
+cost to \profAfterNolazyNewPerPosition\us{} per position. These three changes give the middle
+bars of Figure~\ref{fig:breakdown}. With them, a request made of new tools was dominated by
+the schema compiler again, and llguidance was faster than \sys{} on such requests. The lazy
+tool grammars of Section~\ref{sec:lazy} remove this cost, and the lower bars show the result,
+\profAfterTgWarmTotal\ms{} for a warm request and \profAfterTgNewTotal\ms{} for a request of
+new tools.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/compile_breakdown.pdf}
+\caption{Grammar time of a request with 32 tools by phase, for the mid-term engine, the engine
+after the first round of optimizations, and the final engine with lazy tool grammars.}
+\label{fig:breakdown}
+\end{figure*}
+
+\subsection{Contribution of Each Mechanism}
+Table~\ref{tab:ablation} turns one mechanism off at a time. Lazy tool grammars matter most
+when tools are new. Without them a request of new tools costs \ablnolazyDisjoint\ms{} instead
+of \ablfullDisjoint\ms. They have a price on a static tool set, where the engine without them
+is faster, \ablnolazyStatic{} against \ablfullStatic\ms, because each tool is still built at
+its first call. The cache of whole grammars is what serves a static tool set, and without it
+such a request costs \ablnogrammarcacheStatic\ms. Without the string prewarm the worst mask of
+a request grows from \ablfullMaxMask{} to \ablnoprewarmMaxMask\ms. Without any sharing, which
+is the Stage 2 engine, every request pays \ablstagetwoDynamic\ms.
+
+\begin{table}[t]
+\centering\small
+\caption{Ablations with 32 tools and the GPT-2 vocabulary. The first three columns are the
+grammar time of a warm request in ms, the fourth is the grammar time of the first request,
+and the last is the slowest mask of a warm request of new tools in ms.}
+\label{tab:ablation}
+\footnotesize
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Engine & static & dyn. & disj. & cold & max \\
+\midrule
+\input{gen/tab_ablation}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Sources of Reuse}
+The mid-term report attributed the hits of the mask store to shared fragments. The disjoint
+streams show that this was only partly right. When no tool recurs, few positions are served
+from the store, because most positions of a tool are the bytes of its own property names.
+The fragments that different tools do share are the string and number rules. They are few,
+but they are the expensive ones, which is why widening changes the time and not the number of
+entries. The reuse that decides the grammar time of a request is the recurrence of whole
+tools, and the cache of compiled tools is the mechanism that exploits it.
+
+\subsection{Thread Sensitivity of XGrammar}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/xgr_threads.pdf}
+\caption{Compile time of the XGrammar development branch as a function of its thread setting,
+before and after our patch, for requests of 32 tools.}
+\label{fig:threads}
+\end{figure}
+The mid-term report compared \sys{} with XGrammar at its default of 8 compile threads. With
+that setting XGrammar needs \xgrThreadsEight\ms{} per warm request of 32 tools on our machine,
+and with one thread \xgrThreadsOne\ms. The cause is in its thread pool. The compiler submits
+one task per parser state, and each submission wakes a worker thread. When the mask of a state
+is served from the cross-grammar cache, waking the worker costs more than the work. A
+stand-alone test of the pool confirms this without any grammar code. We wrote a patch that lets
+each worker claim states from a shared counter, so that a worker is woken once per
+compilation. As shown in Figure~\ref{fig:threads}, the patched compiler is no longer slower
+with more threads, and its masks are unchanged. We prepared the patch as a pull request for
+the upstream project. All comparisons in this report use XGrammar at its best thread setting,
+so they do not depend on this defect. The effect is strongest on our machine, which runs
+Linux in a virtual machine where waking a thread is expensive.
+
+\subsection{Memory}
+\begin{table}[t]
+\centering\small
+\caption{Construction time in ms and anonymous resident memory in MB for the GPT-2
+vocabulary. The second and third columns belong to the engine itself. The remaining columns
+are the growth over a stream of 10 requests with 32 tools, of 10 requests with 128 tools, and
+of the BFCL stream.}
+\label{tab:memory}
+\footnotesize
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{engine} & \multicolumn{4}{c}{growth over a stream} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-7}
+Engine & init & MB & stat. & dyn. & 128 & BFCL \\
+\midrule
+\input{gen/tab_memory}
+\bottomrule
+\end{tabular}
+\end{table}
+The mid-term report claimed a much smaller cache than XGrammar. That comparison counted only
+our lists of token ids against the whole compiler cache of XGrammar. Table~\ref{tab:memory}
+measures all engines in the same way. \sys{} is not smaller. Over the BFCL stream it grows by
+\memtgBfcl\,MB and XGrammar by \memxgrBfcl\,MB. Most of our memory is not masks but the tables
+that intern parser frames and states, and the store never evicts, so it grows with the number
+of distinct tools an engine has seen. The engine also pays \memtgInit\ms{} at construction for
+its vocabulary trie and the string prewarm, against \memxgrInit\ms{} for XGrammar.
+
+\subsection{Bottleneck Analysis of the Decode Step}
+A decode step of GPT-2 with a KV cache multiplies one vector with about 124M weights, which is
+about 0.25 GFLOP and about 0.5\,GB of weights read once. A modern GPU computes this in
+microseconds and reads the weights in about a millisecond, so the hardware bound of the step
+is of the order of a millisecond. PyTorch reaches \etoenoneHfForward\ms. MiniTorch needs
+\etoenoneMtForward\ms, and the profile shows why. A step issues \stepOps{} CUDA operations,
+and each of them uploads its inputs, launches a kernel and downloads its output, which costs
+0.2 to 0.4\ms{} regardless of the tensor size. The step is therefore bound by the number of
+operations and not by computation, and this is why it takes about as long on the RTX 5080 as
+it did on the V100. Against such a step the grammar is invisible. The PyTorch backbone gives
+the more informative picture. There the grammar is \etoetgHfShare\% of a step with NumPy
+application and \etoetgoverlapHfShare\% with masked argmax and overlap.
+
+\subsection{Negative Results}
+Several things did not work or did not matter. Lazy tool grammars are a loss on small static
+tool sets. Name-to-arguments dispatch does not make masks faster in JSON mode. It is a
+correctness mechanism, as the validity numbers without dispatch show. Overlapping the mask
+with the forward pass hides a mask only as long as the mask is shorter than the pass, and the
+naive engine in Python gains nothing from it. Our compilation of structural tags is still
+slower than that of XGrammar, \tagsTgGCompile{} against \tagsXgrGCompile\ms{} on 32 tools,
+because the free-text positions of a tag grammar are classified again for every tool list.
+The tail of our masks on the Llama-3 vocabulary remains above that of XGrammar. Finally, a more
+aggressive widening of FOLLOW sets brought no further reuse and we removed it.
+
+\section{Conclusion and Discussion}
+The cost of constrained decoding for tool calling is no longer the mask. A cached mask takes
+about a microsecond in every engine that precomputes. The cost that remained was the grammar
+work of a request, and it is mostly bookkeeping. In our engine the schema compiler, the FOLLOW
+sets and the dispatch of tiny tasks to threads all cost more than the classification they
+served. Three decisions removed most of it. We made the tool the unit of reuse, we deferred
+the argument grammar of a tool until a call needs it, and we kept the per-request work
+independent of the size of the rule table. The result is a grammar time per request that
+follows the tools that are called. It is \ratioDynamicThirtyTwoXgr\x{} lower than that of
+XGrammar 0.2.8 on dynamic sets of 32 tools and \ratioBfclXgr\x{} lower on the BFCL stream.
+
+Our work has clear limits. The schema subset excludes value constraints such as patterns and
+bounds. GPT-2 is not trained for tool calling, so the valid rates test the constraint and not
+a model. The store has no eviction, and its memory is comparable to that of XGrammar and not
+smaller. A schema error in a tool is reported at its first call instead of at compilation.
+Tag mode has neither the cache of compiled tools nor lazy grammars. All timings come from one
+machine under WSL2. For future work we would build the argument grammars in C++ to shorten the
+slowest step, add eviction with a cost-aware policy, apply the lazy scheme to structural tags,
+and reduce the number of operations in a MiniTorch decode step by keeping activations on the
+device.
+
+\section{Team Member Contributions}
+% DRAFT: the wording of this section is to be confirmed by both authors before submission.
+Zhanqiu Guo built the first version of the system. This includes the MiniTorch GPT-2 backbone
+and its inference optimizations (\texttt{toolgrammar/model}, \texttt{src/includes/device\_pool.h},
+\texttt{minitorch/cuda\_kernel\_ops.py}), the schema compiler, parser and naive matcher of
+Stage 1, the mask cache of Stage 2, the shared store, classification JIT and TagDispatch of
+Stage 3, the first C++ core (\texttt{toolgrammar/csrc/core.cpp}), the benchmark harness and
+the mid-term evaluation and report draft.
+
+Boyao Wang reviewed the code and the mid-term report and fixed four defects with regression
+tests (\texttt{vocab\_trie.py}, \texttt{json\_schema.py}, \texttt{fast\_ops.py},
+\texttt{nn.py}). He carried out the final phase. This includes the like-for-like baselines and
+the memory accounting (\texttt{xgrammar\_backend.py}, \texttt{scripts/bench\_memory.py}), the
+C++ mask application and the overlap in the decode loop (\texttt{decoding/generate.py}), the
+profile and the compile-time optimizations (\texttt{dispatch.py}, \texttt{ir.py},
+\texttt{core.cpp}), the lazy tool grammars and the string prewarm (\texttt{cpp.py}), the
+integration of the other engines (\texttt{external\_backends.py}), the analysis of the XGrammar
+thread pool and the patch for it, the final evaluation (\texttt{scripts/run\_final.sh}), and
+this report and the poster.
+
+\bibliography{reference}
+\bibliographystyle{mlsys2024}
+
+\end{document}

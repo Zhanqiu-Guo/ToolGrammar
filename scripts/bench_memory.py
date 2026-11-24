@@ -57,14 +57,18 @@ def child(cfg):
 
     from toolgrammar.grammar import cpp, dispatch, xgrammar_backend  # noqa: F401
 
+    # The tool lists of the whole stream exist before the baseline and stay alive until the last
+    # reading, so the workload's own objects (the parsed BFCL file is larger than any engine's
+    # caches) are neither counted nor freed in between, where they would fragment the heap.
+    stream = list(request_stream(cfg["n_tools"], cfg["overlap"], cfg["mode"], cfg["requests"], cfg["pool"],
+                                 cfg["complexity"], cfg["seed"], cfg["workload"]))
     base = rss_anon_mb()
     t0 = time.perf_counter()
     engine = get_engine(cfg["engine"], info)
     init_ms = (time.perf_counter() - t0) * 1e3      # fresh process: vocabulary structures are built here
     after_engine = rss_anon_mb()
     rng = random.Random(cfg["seed"])
-    for tools in request_stream(cfg["n_tools"], cfg["overlap"], cfg["mode"], cfg["requests"], cfg["pool"],
-                                cfg["complexity"], cfg["seed"], cfg["workload"]):
+    for tools in stream:
         run_request(engine, tok, info, tools, rng)
     after_stream = rss_anon_mb()
     st = engine.stats()
