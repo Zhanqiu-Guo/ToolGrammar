@@ -378,8 +378,8 @@ def gc_numbers(first_run, num):
             if not len(t):
                 continue
             slow = t[(t > 20) & (t > 10 * np.median(t))]
-            if r["engine"].startswith(("toolgrammar", "cached")):
-                ours, ours_slow = ours + len(t), ours_slow + len(slow)
+            if r["engine"].startswith(("toolgrammar_cpp", "cached_cpp")):     # the C++ engines; the Python
+                ours, ours_slow = ours + len(t), ours_slow + len(slow)        # reference has slow requests of its own
                 sizes += list(slow)
             elif r["engine"] in (XG1, "llguidance"):      # single-threaded: no thread-pool stalls to confuse with
                 others, others_slow = others + len(t), others_slow + len(slow)
