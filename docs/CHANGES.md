@@ -250,7 +250,24 @@ still requires bit-identical masks from the Python engines, the C++ core and XGr
 | [mod] | `toolgrammar/csrc/core.cpp` | classification counters: positions classified, trie nodes visited, parser steps, memo hits |
 | [mod] | `toolgrammar/grammar/cpp.py` | cumulative compile time per phase (`profile_schema_ms`, `profile_sync_ms`, `profile_follow_ms`, `profile_classify_ms`) |
 
+### Compile-time optimizations
+Found with `scripts/profile_compile.py`: on a warm request with 32 tools, 11.4 of 13.0 ms of compile
+time was Python (schema compiler 8.6 ms, FIRST/FOLLOW 2.8 ms) and only 1.5 ms was classification;
+on new tools, classification took about 10 us per position because every position tried all 256
+first bytes of the vocabulary trie. Masks are unchanged (same tests, plus a bit-exact check of
+request streams: `scripts/bench_compile.py --check-against`).
+
+| | File | Change | Effect (32 tools, GPT-2, provisional) |
+|---|---|---|---|
+| [mod] | `toolgrammar/grammar/dispatch.py` | **per-tool compile cache** (`ToolEntry`, LRU keyed by the text of the tool definition): object rule, argument rules, envelope rules and canonical text of each tool; the request's root `anyOf` rule is assembled from the entries under the name the schema compiler would give it. `tool_cache_size=0` turns it off | schema phase of a warm request 8.6 -> 0.8 ms |
+| [mod] | `toolgrammar/grammar/json_schema.py` | `canonical()` builds the canonical object in one pass (it parsed and re-serialized every sub-schema at every level); same text | schema phase without the tool cache 8.6 -> 3.2 ms |
+| [mod] | `toolgrammar/grammar/ir.py` | `first_follow_masks`: FIRST/FOLLOW with 256-bit integers and cached character-class sets (`first_follow` wraps it and returns the same sets); `Grammar.log` records rule definitions; defining a rule again with the same body is a no-op | FOLLOW 2.8 -> 1.0 ms; `const` / `enum` rules are no longer re-sent to C++ on every compile |
+| [mod] | `toolgrammar/grammar/cpp.py` | `GrammarSync` follows the grammar's change log from a cursor (it scanned the engine's whole rule table per compile); FOLLOW ids interned through a per-engine dict | sync cost no longer grows with the number of requests served |
+| [mod] | `toolgrammar/csrc/core.cpp` | classifier: `first_bytes(state)` (bytes that can leave a parser state, cached per state) filters trie children before stepping; `step()` reuses its output buffer and uses a small linear `SeenSet` instead of a hash set per call | 290 -> 2-3 parser steps per position; classification 10 -> 1-3 us per position (cold eager compile 43.6 -> 12 ms) |
+| [new] | `scripts/profile_compile.py` | per-phase compile profile and classifier work counters over a request stream | |
+| [mod] | `scripts/bench_compile.py` | `--check-against`: after timing a request, replay it and compare every mask with a reference engine; `engine_compile_ms` (the engine's own timer, which for XGrammar leaves out our schema normalization) | stream results are now verified bit for bit as well |
+
 ### Tests
 | | File | What |
 |---|---|---|
-| [new] | `tests/test_final_eval.py` | engine specs; XGrammar thread option keeps masks; switches keep masks bit-identical to XGrammar; C++ apply and masked argmax equal NumPy (sizes around word boundaries, padding bits set, ties); overlap and every apply mode give the same tokens; tagged-output validation; stream modes; memory accounting; compact tag grammar (Python = C++) |
+| [new] | `tests/test_final_eval.py` | engine specs; XGrammar thread option keeps masks; switches keep masks bit-identical to XGrammar; C++ apply and masked argmax equal NumPy (sizes around word boundaries, padding bits set, ties); overlap and every apply mode give the same tokens; tagged-output validation; stream modes; memory accounting; compact tag grammar (Python = C++); integer FOLLOW sets equal a set-based reference; grammar change log; per-tool cache builds the grammar the schema compiler would build and keys on the definition text |

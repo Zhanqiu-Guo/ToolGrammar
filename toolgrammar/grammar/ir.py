@@ -139,6 +139,9 @@ class Grammar:
         self.rules: List[List[Sequence_]] = []
         self._by_name: Dict[str, int] = {}
         self.root: int = -1
+        # Ids of rules whose body was set, in order. A consumer that mirrors the rules (the C++
+        # store) keeps a cursor into this log instead of scanning the whole table.
+        self.log: List[int] = []
 
     def declare(self, name: str) -> int:
         """Reserve a rule id (for recursive rules); fill it later with ``define``."""
@@ -150,8 +153,12 @@ class Grammar:
         return self._by_name[name]
 
     def define(self, name: str, alternatives: Sequence[Sequence[Element]]) -> int:
+        """Set the body of ``name``. Defining a rule again with the same body changes nothing."""
         rid = self.declare(name)
-        self.rules[rid] = [tuple(alt) for alt in alternatives]
+        body = [tuple(alt) for alt in alternatives]
+        if self.rules[rid] != body or not self.rules[rid]:
+            self.rules[rid] = body
+            self.log.append(rid)
         return rid
 
     def has(self, name: str) -> bool:
@@ -166,6 +173,7 @@ class Grammar:
         if not self.has(name):
             rid = self.declare(name)
             self.rules[rid] = [(), (element, Ref(rid))]
+            self.log.append(rid)
         return self.ref(name)
 
     def optional(self, name: str, seq: Sequence[Element]) -> Ref:
@@ -211,39 +219,61 @@ def reachable(g: Grammar, root: int) -> List[int]:
     return order
 
 
-def first_follow(g: Grammar, root: Optional[int] = None):
-    """Byte-level FIRST / FOLLOW sets and nullability for every rule.
+ALL_BYTES = (1 << 256) - 1
+_CLASS_FIRST: Dict[CharClass, int] = {}
 
-    FIRST of a ``CharClass`` holds its ASCII members plus every UTF-8 lead byte
-    (C2-F4) if it can match a non-ASCII code point. FOLLOW(r) over-approximates
-    the bytes that can come right after r completes in any real stack (the root
-    has an empty FOLLOW; end of input is handled by stop tokens). Used by the
-    Stage 2 context expansion. With ``root``, only rules reachable from it are
-    considered, so a shared grammar table yields per-grammar FOLLOW sets.
+
+def bytes_mask(byte_values) -> int:
+    """Set of byte values as a 256-bit integer (bit b = byte b)."""
+    m = 0
+    for b in byte_values:
+        m |= 1 << b
+    return m
+
+
+def mask_bytes(mask: int) -> List[int]:
+    return [b for b in range(256) if mask >> b & 1]
+
+
+def _class_first(cls: CharClass) -> int:
+    """First bytes of a character class: its ASCII members, plus every UTF-8 lead byte
+    (C2-F4) if it can match a non-ASCII code point."""
+    m = _CLASS_FIRST.get(cls)
+    if m is None:
+        m = bytes_mask(b for b in range(0x80) if cls.contains(b))
+        if cls.allows_non_ascii:
+            m |= bytes_mask(range(0xC2, 0xF5))
+        _CLASS_FIRST[cls] = m
+    return m
+
+
+def first_follow_masks(g: Grammar, root: Optional[int] = None, rules: Optional[List[int]] = None):
+    """``first_follow`` with every byte set as a 256-bit integer (``bytes_mask``).
+
+    Same sets; unions and subset tests are single integer operations, which makes the two
+    fixpoints several times faster than with Python sets. ``rules`` may pass the rules
+    reachable from ``root`` if the caller already has them.
     """
     n = len(g.rules)
-    rules = reachable(g, root) if root is not None else list(range(n))
+    if rules is None:
+        rules = reachable(g, root) if root is not None else list(range(n))
     nullable = [False] * n
-    first = [set() for _ in range(n)]
-
-    def el_first(e):
-        if isinstance(e, Lit):
-            return {e.data[0]}, False
-        if isinstance(e, Ref):
-            return first[e.rule], nullable[e.rule]
-        if isinstance(e, Dispatch):
-            return set(range(256)), True
-        if isinstance(e, Repeat):
-            return {b for b in range(0x80) if e.cls.contains(b)}, True
-        s = {b for b in range(0x80) if e.contains(b)}
-        if e.allows_non_ascii:
-            s |= set(range(0xC2, 0xF5))
-        return s, False
+    first = [0] * n
 
     def seq_first(seq):
-        out = set()
+        out = 0
         for e in seq:
-            f, null = el_first(e)
+            kind = type(e)
+            if kind is Ref:
+                f, null = first[e.rule], nullable[e.rule]
+            elif kind is Lit:
+                f, null = 1 << e.data[0], False
+            elif kind is Dispatch:
+                f, null = ALL_BYTES, True
+            elif kind is Repeat:
+                f, null = _class_first(e.cls), True
+            else:
+                f, null = _class_first(e), False
             out |= f
             if not null:
                 return out, False
@@ -255,26 +285,56 @@ def first_follow(g: Grammar, root: Optional[int] = None):
         for r in rules:
             for alt in g.rules[r]:
                 f, null = seq_first(alt)
-                if not f <= first[r]:
+                if f & ~first[r]:
                     first[r] |= f
                     changed = True
                 if null and not nullable[r]:
                     nullable[r] = changed = True
 
-    follow = [set() for _ in range(n)]
+    # (target rule, source rule, constant part, add FOLLOW(source)?) for every reference
+    edges = []
+    for r in rules:
+        for alt in g.rules[r]:
+            for i, e in enumerate(alt):
+                kind = type(e)
+                targets = (e.rule,) if kind is Ref else (e.targets if kind is Dispatch else ())
+                if targets:
+                    f, null = seq_first(alt[i + 1:])
+                    for t in targets:
+                        edges.append((t, r, f, null))
+    follow = [0] * n
     changed = True
     while changed:
         changed = False
-        for r in rules:
-            for alt in g.rules[r]:
-                for i, e in enumerate(alt):
-                    targets = (e.rule,) if isinstance(e, Ref) else (e.targets if isinstance(e, Dispatch) else ())
-                    if not targets:
-                        continue
-                    f, null = seq_first(alt[i + 1:])
-                    add = f | (follow[r] if null else set())
-                    for t in targets:
-                        if not add <= follow[t]:
-                            follow[t] |= add
-                            changed = True
+        for t, r, f, null in edges:
+            add = f | follow[r] if null else f
+            if add & ~follow[t]:
+                follow[t] |= add
+                changed = True
     return first, follow, nullable
+
+
+def first_follow(g: Grammar, root: Optional[int] = None):
+    """Byte-level FIRST / FOLLOW sets and nullability for every rule.
+
+    FIRST of a ``CharClass`` holds its ASCII members plus every UTF-8 lead byte
+    (C2-F4) if it can match a non-ASCII code point. FOLLOW(r) over-approximates
+    the bytes that can come right after r completes in any real stack (the root
+    has an empty FOLLOW; end of input is handled by stop tokens). Used by the
+    Stage 2 context expansion. With ``root``, only rules reachable from it are
+    considered, so a shared grammar table yields per-grammar FOLLOW sets.
+
+    Returns sets of byte values; ``first_follow_masks`` returns the same sets as integers.
+    """
+    first, follow, nullable = first_follow_masks(g, root)
+    as_set: Dict[int, frozenset] = {}
+
+    def conv(masks):
+        out = []
+        for m in masks:
+            if m not in as_set:
+                as_set[m] = frozenset(mask_bytes(m))
+            out.append(set(as_set[m]))
+        return out
+
+    return conv(first), conv(follow), nullable

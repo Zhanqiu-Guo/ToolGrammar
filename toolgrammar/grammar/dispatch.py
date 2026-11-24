@@ -38,14 +38,27 @@ from typing import Any, Dict, List, Optional, Set
 
 from .base import CompiledGrammar, GrammarEngine, GrammarMatcher, Schema
 from .cached import CachedMatcher, MaskCache, MaskStore
-from .ir import Grammar, reachable
-from .json_schema import SchemaCompiler, canonical
+from .ir import Grammar, Ref, reachable
+from .json_schema import SchemaCompiler, _digest, canonical
 from .parser import Parser
 from .tokenizer_info import TokenizerInfo
 from .vocab_trie import get_trie
 
 # Bytes that can follow a JSON value in any context (separators / closers / key colon / whitespace).
 JSON_VALUE_FOLLOW = frozenset(b",}]: \n\r\t")
+
+
+class ToolEntry:
+    """Compile result of one tool definition inside an engine's shared grammar."""
+
+    __slots__ = ("key", "canonical", "obj_root", "args", "envelope")
+
+    def __init__(self, key: str, canonical_obj: str, obj_root: int, args: List[int], envelope: List[int]):
+        self.key = key                      # name + canonical parameters: identity for the whole-grammar cache
+        self.canonical = canonical_obj      # canonical text of the {"name": const, "arguments": ...} object schema
+        self.obj_root = obj_root            # rule of that object
+        self.args = args                    # rules of the argument grammar (classified per tool by JIT)
+        self.envelope = envelope            # rules of the envelope only
 
 
 class SharedMaskCache(MaskCache):
@@ -108,11 +121,12 @@ class ToolGrammarEngine(GrammarEngine):
 
     def __init__(self, tokenizer_info: TokenizerInfo, policy: str = "jit", context_expansion: bool = True,
                  any_whitespace: bool = False, grammar_cache_size: int = 128, widen_follow: bool = True,
-                 tag_any_whitespace: bool = True):
+                 tag_any_whitespace: bool = True, tool_cache_size: int = 16384):
         """``widen_follow=False`` and ``grammar_cache_size=0`` are ablations: store entries keyed by
         the exact FOLLOW set, and no whole-grammar cache. ``tag_any_whitespace=False`` writes the
         argument JSON inside structural tags with compact separators (XGrammar's tags allow any
-        whitespace, which is the default here too)."""
+        whitespace, which is the default here too). ``tool_cache_size=0`` turns off the per-tool
+        compile cache (every request then runs the schema compiler on every tool)."""
         super().__init__(tokenizer_info)
         self.tag_any_whitespace = tag_any_whitespace
         assert policy in ("jit", "eager", "lazy"), policy
@@ -129,6 +143,10 @@ class ToolGrammarEngine(GrammarEngine):
         self.grammar_cache: "OrderedDict[str, CompiledGrammar]" = OrderedDict()
         self.grammar_cache_size = grammar_cache_size
         self.grammar_cache_hits = 0
+        # per-tool compile results, keyed by the text of the tool definition (LRU)
+        self._tool_entries: "OrderedDict[str, ToolEntry]" = OrderedDict()
+        self.tool_entry_limit = tool_cache_size
+        self.tool_entry_hits = 0
 
     def _init_store(self) -> None:
         """Engine-wide vocabulary trie and mask store (the C++ engine builds its own instead)."""
@@ -163,32 +181,56 @@ class ToolGrammarEngine(GrammarEngine):
     def _tools_key(kind: str, tools: List[Dict[str, Any]]) -> str:
         return kind + json.dumps([[t["name"], canonical(t.get("parameters") or {})] for t in tools])
 
-    def compile_tool_calls(self, tools: List[Dict[str, Any]]) -> CompiledGrammar:
-        from toolgrammar.workloads.tool_call import normalize_tool, tool_call_schema
+    def _tool_entry(self, tool: Dict[str, Any]) -> "ToolEntry":
+        """The compiled form of one tool: everything that does not depend on which other tools
+        share its request. Looked up by the text of the definition, so a tool that comes back in
+        a later request costs one ``json.dumps`` instead of a schema compile."""
+        from toolgrammar.workloads.tool_call import normalize_tool
 
+        raw = json.dumps([tool["name"], tool.get("parameters")], ensure_ascii=False)
+        entry = self._tool_entries.get(raw)
+        if entry is not None:
+            self._tool_entries.move_to_end(raw)
+            self.tool_entry_hits += 1
+            return entry
+        comp = self._compiler()
+        params = normalize_tool(tool)["parameters"]
+        obj_schema = {"type": "object",
+                      "properties": {"name": {"const": tool["name"]}, "arguments": params},
+                      "required": ["name", "arguments"], "additionalProperties": False}
+        args_root = comp.value(params).rule
+        obj_root = comp.value(obj_schema).rule
+        args = reachable(self.grammar, args_root)
+        args_set = set(args)
+        # envelope rules (object + parts + name) belong to this tool only
+        envelope = [r for r in reachable(self.grammar, obj_root) if r not in args_set]
+        entry = ToolEntry(json.dumps([tool["name"], canonical(params)]), canonical(obj_schema), obj_root, args, envelope)
+        self._tool_entries[raw] = entry
+        if len(self._tool_entries) > self.tool_entry_limit:
+            self._tool_entries.popitem(last=False)
+        return entry
+
+    def compile_tool_calls(self, tools: List[Dict[str, Any]]) -> CompiledGrammar:
         t = time.perf_counter()
-        key = self._tools_key("calls", tools)
+        entries = [self._tool_entry(tool) for tool in tools]
+        key = "calls" + "\n".join(e.key for e in entries)
         hit = self._cached(key)
         if hit is not None:
             return CompiledGrammar(hit.payload, time.perf_counter() - t)
-        comp = self._compiler()
-        root = comp.compile_root(tool_call_schema(tools))
-        # per-tool envelope rules (object + parts + name) and argument-grammar rules
-        tool_of_rule: Dict[int, int] = {}
-        tool_rules: List[List[int]] = []
-        for k, tool in enumerate(tools):
-            params = normalize_tool(tool)["parameters"]
-            args_root = comp.value(params).rule
-            obj_schema = {"type": "object",
-                          "properties": {"name": {"const": tool["name"]}, "arguments": params},
-                          "required": ["name", "arguments"], "additionalProperties": False}
-            obj_root = comp.value(obj_schema).rule
-            args = reachable(self.grammar, args_root)
-            args_set = set(args)
-            for r in reachable(self.grammar, obj_root):
-                if r not in args_set:
-                    tool_of_rule[r] = k
-            tool_rules.append(args)
+        # Root: the anyOf over the tool objects, named as SchemaCompiler.value() would name it
+        # for tool_call_schema(tools) (the canonical text of an anyOf is the list of its
+        # members' canonical texts), so the grammar is the same as compiling that schema.
+        g = self.grammar
+        if len(entries) == 1:
+            root = entries[0].obj_root
+        else:
+            sfx = "_ws" if self.any_whitespace else ""
+            name = "anyof_" + _digest('{"anyOf":[' + ",".join(e.canonical for e in entries) + "]}" + sfx)
+            if not g.has(name):
+                g.define(name, [(Ref(e.obj_root),) for e in entries])
+            root = g.ref(name).rule
+        tool_of_rule = {r: k for k, e in enumerate(entries) for r in e.envelope}
+        tool_rules = [e.args for e in entries]
         return self._remember(key, self._finish(root, tool_of_rule, tool_rules, t))
 
     def compile_tool_tags(self, tools: List[Dict[str, Any]]) -> CompiledGrammar:
@@ -234,7 +276,7 @@ class ToolGrammarEngine(GrammarEngine):
              "store_lookups": self.store.lookups, "store_built": self.store.built,
              "store_bytes": self.store.nbytes, "store_build_ms": self.store.build_s * 1e3,
              "grammar_rules": len(self.grammar.rules), "compiles": self.compiles,
-             "grammar_cache_hits": self.grammar_cache_hits}
+             "grammar_cache_hits": self.grammar_cache_hits, "tool_entry_hits": self.tool_entry_hits}
         if self._last is not None:
             s.update(self._last.stats())
         return s

@@ -22,7 +22,8 @@ from .base import CompiledGrammar, GrammarEngine, GrammarMatcher
 from .bitmask import bitmask_size, bitmask_to_bool
 from .cached import CachedEngine
 from .dispatch import JSON_VALUE_FOLLOW, ToolGrammarEngine
-from .ir import CharClass, Dispatch, Grammar, Lit, Ref, Repeat, first_follow, reachable
+from .ir import (CharClass, Dispatch, Grammar, Lit, Ref, Repeat, bytes_mask, first_follow_masks, mask_bytes,
+                 reachable)
 from .tokenizer_info import TokenizerInfo
 
 
@@ -63,34 +64,49 @@ def encode_element(e) -> tuple:
 
 
 class GrammarSync:
-    """Pushes new / redefined rules of a Python ``Grammar`` into a C++ ``Store``."""
+    """Pushes new / redefined rules of a Python ``Grammar`` into a C++ ``Store``.
+
+    Follows the grammar's change log from a cursor, so a compile costs the rules it added,
+    not the size of the engine's whole rule table.
+    """
 
     def __init__(self, grammar: Grammar, store):
         self.g = grammar
         self.store = store
-        self.synced: Dict[int, object] = {}    # rule id -> the Python alternatives list last pushed
+        self.cursor = 0                        # position in grammar.log
 
     def sync(self) -> int:
-        n = 0
-        for rid, alts in enumerate(self.g.rules):
-            if self.synced.get(rid) is not alts:
-                self.store.set_rule(rid, [[encode_element(e) for e in alt] for alt in alts])
-                self.synced[rid] = alts
-                n += 1
-        return n
+        log = self.g.log
+        changed = list(dict.fromkeys(log[self.cursor:]))
+        self.cursor = len(log)
+        for rid in changed:
+            self.store.set_rule(rid, [[encode_element(e) for e in alt] for alt in self.g.rules[rid]])
+        return len(changed)
 
 
-def follow_ids(store, g: Grammar, root: int, rules: List[int], context_expansion: bool, widen: bool) -> List[int]:
-    """FOLLOW id per rule id (-1 = no context expansion / unreachable)."""
+_WIDE_MASK = bytes_mask(JSON_VALUE_FOLLOW)
+
+
+def follow_ids(store, g: Grammar, root: int, rules: List[int], context_expansion: bool, widen: bool,
+               interned: Dict[int, int] = None) -> List[int]:
+    """FOLLOW id per rule id (-1 = no context expansion / unreachable).
+
+    ``interned`` caches byte set -> store id across calls for one store (a handful of distinct
+    FOLLOW sets cover almost every rule).
+    """
     ids = [-1] * len(g.rules)
     if not context_expansion:
         return ids
-    follow = first_follow(g, root)[1]
+    follow = first_follow_masks(g, root, rules)[1]
+    interned = {} if interned is None else interned
     for r in rules:
-        f = frozenset(follow[r])
-        if widen and f <= JSON_VALUE_FOLLOW:
-            f = JSON_VALUE_FOLLOW
-        ids[r] = store.intern_follow(sorted(f))
+        f = follow[r]
+        if widen and not f & ~_WIDE_MASK:
+            f = _WIDE_MASK
+        fid = interned.get(f)
+        if fid is None:
+            fid = interned[f] = store.intern_follow(mask_bytes(f))
+        ids[r] = fid
     return ids
 
 
@@ -198,13 +214,15 @@ class CppToolGrammarEngine(ToolGrammarEngine):
         self.vocab = get_vocab(self.tokenizer_info)
         self.cstore = _core().Store(self.vocab)
         self.sync = GrammarSync(self.grammar, self.cstore)
+        self._follow_interned: Dict[int, int] = {}
 
     def _finish(self, root: int, tool_of_rule: Dict[int, int], tool_rules: List[List[int]], t0) -> CompiledGrammar:
         t1 = time.perf_counter()                 # schema -> IR (Python) is done
         self.sync.sync()
         t2 = time.perf_counter()
         rules = reachable(self.grammar, root)
-        fids = follow_ids(self.cstore, self.grammar, root, rules, self.context_expansion, widen=self.widen_follow)
+        fids = follow_ids(self.cstore, self.grammar, root, rules, self.context_expansion, widen=self.widen_follow,
+                          interned=self._follow_interned)
         t3 = time.perf_counter()
         view = _core().View(self.cstore, root, fids, {int(k): int(v) for k, v in tool_of_rule.items()},
                             tool_rules, self.policy == "jit")
@@ -227,7 +245,8 @@ class CppToolGrammarEngine(ToolGrammarEngine):
     def stats(self) -> Dict[str, Any]:
         s = {"trie_nodes": self.vocab.n_nodes, "vocab_bytes": self.vocab.memory_bytes,
              "grammar_rules": len(self.grammar.rules),
-             "compiles": self.compiles, "grammar_cache_hits": self.grammar_cache_hits}
+             "compiles": self.compiles, "grammar_cache_hits": self.grammar_cache_hits,
+             "tool_entry_hits": self.tool_entry_hits}
         s.update(self.cstore.stats())
         if self._last_view is not None:
             s.update(self._last_view.stats())

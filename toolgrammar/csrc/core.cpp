@@ -66,6 +66,18 @@ struct Elem {
 using Seq = std::vector<Elem>;
 using Rule = std::vector<Seq>;
 
+// (rule, parent) pairs already entered while expanding one parser step. A handful of entries at
+// most, so a linear scan over a reused vector beats a hash set that allocates on every step.
+struct SeenSet {
+  std::vector<int64_t> keys;
+  void clear() { keys.clear(); }
+  bool insert(int64_t k) {
+    for (int64_t x : keys) if (x == k) return false;
+    keys.push_back(k);
+    return true;
+  }
+};
+
 struct Frame {
   int32_t rule, alt, pos;
   int64_t sub;
@@ -218,6 +230,7 @@ class Store {
   // ---- grammar sync (from the Python IR) ----------------------------------------
   void set_rule(int32_t rid, const py::list& alts) {
     if (rid >= int32_t(rules_.size())) rules_.resize(rid + 1);
+    else if (!rules_[rid].empty()) first_valid_.assign(first_valid_.size(), 0);   // redefinition
     Rule rule;
     for (auto alt_h : alts) {
       Seq seq;
@@ -276,20 +289,24 @@ class Store {
     frame_ids_.emplace(f, id);
     return id;
   }
-  int32_t state(std::vector<int32_t>&& v) {
-    std::sort(v.begin(), v.end());
-    v.erase(std::unique(v.begin(), v.end()), v.end());
+  int32_t state(std::vector<int32_t>&& v) { return state_of(v); }
+  // Interns the configurations in ``v`` (sorted and deduplicated in place). ``v`` keeps its
+  // buffer, so the caller can reuse it for the next step.
+  int32_t state_of(std::vector<int32_t>& v) {
+    if (v.size() > 1) {
+      std::sort(v.begin(), v.end());
+      v.erase(std::unique(v.begin(), v.end()), v.end());
+    }
     auto it = state_ids_.find(v);
     if (it != state_ids_.end()) return it->second;
     int32_t id = int32_t(states_.size());
     states_.push_back(v);
-    state_ids_.emplace(std::move(v), id);
+    state_ids_.emplace(v, id);
     return id;
   }
 
   // ---- parser (mirrors grammar/parser.py) ----------------------------------------
-  void expand(int32_t r, int32_t a, int32_t p, int32_t parent, std::vector<int32_t>& out,
-              std::unordered_set<int64_t>& seen) {
+  void expand(int32_t r, int32_t a, int32_t p, int32_t parent, std::vector<int32_t>& out, SeenSet& seen) {
     while (true) {
       if (p < int32_t(rules_[r][a].size())) break;
       if (parent == P_NONE) { out.push_back(ACCEPT); return; }
@@ -308,25 +325,28 @@ class Store {
     }
   }
   void enter(int32_t target, int32_t r, int32_t a, int32_t p, int32_t parent, std::vector<int32_t>& out,
-             std::unordered_set<int64_t>& seen) {
+             SeenSet& seen) {
     int32_t child_parent = (p == int32_t(rules_[r][a].size()) - 1) ? parent : frame(r, a, p, 0, parent);
     int64_t key = (int64_t(target) << 32) | uint32_t(child_parent);
-    if (!seen.insert(key).second) return;
+    if (!seen.insert(key)) return;
     for (int32_t alt = 0; alt < int32_t(rules_[target].size()); ++alt) expand(target, alt, 0, child_parent, out, seen);
   }
   int32_t initial(int32_t root) {
     std::vector<int32_t> out;
-    std::unordered_set<int64_t> seen;
+    SeenSet seen;
     for (int32_t a = 0; a < int32_t(rules_[root].size()); ++a) expand(root, a, 0, P_NONE, out, seen);
     return state(std::move(out));
   }
   int32_t single(int32_t config) { return state(std::vector<int32_t>{config}); }
 
   int32_t step(int32_t sid, uint8_t byte) {
-    std::vector<int32_t> out;
-    std::unordered_set<int64_t> seen;
+    std::vector<int32_t>& out = step_out_;      // scratch buffers reused across steps
+    SeenSet& seen = step_seen_;
+    out.clear();
+    seen.clear();
     const auto& lead = utf8_leads();
-    for (int32_t c : states_[sid]) {
+    for (size_t ci = 0; ci < states_[sid].size(); ++ci) {   // by index: interning below may grow states_
+      int32_t c = states_[sid][ci];
       if (c < 0) continue;
       Frame f = frames_[c];
       const Elem& el = rules_[f.rule][f.alt][f.pos];
@@ -379,7 +399,49 @@ class Store {
           break;
       }
     }
-    return state(std::move(out));
+    return state_of(out);
+  }
+
+  // Bytes that can have a transition out of ``sid`` (a superset; step() decides). Lets the
+  // classifier skip the trie children that are dead on arrival, which is almost all of them at
+  // a literal position: one candidate byte instead of 256 failed steps.
+  const std::bitset<256>& first_bytes(int32_t sid) {
+    if (sid >= int32_t(first_valid_.size())) {
+      first_valid_.resize(states_.size(), 0);
+      first_bytes_.resize(states_.size());
+    }
+    if (first_valid_[sid]) return first_bytes_[sid];
+    std::bitset<256> fb;
+    for (int32_t c : states_[sid]) {
+      if (c < 0) continue;
+      const Frame& f = frames_[c];
+      const Elem& el = rules_[f.rule][f.alt][f.pos];
+      switch (el.kind) {
+        case LIT:
+          fb.set(uint8_t(el.lit[f.sub]));
+          break;
+        case REPEAT:
+          for (int b = 0; b < 128; ++b) if (el.ascii[b]) fb.set(b);
+          break;
+        case DISPATCH:
+          fb.set();
+          break;
+        case CC:
+          if (f.sub == 0) {
+            for (int b = 0; b < 128; ++b) if (el.ascii[b]) fb.set(b);
+            if (el.non_ascii) for (int b = 0xC2; b < 0xF5; ++b) fb.set(b);
+          } else {
+            int64_t lo = (f.sub >> 48) & 0xFF, hi = (f.sub >> 40) & 0xFF;
+            for (int64_t b = lo; b <= hi; ++b) fb.set(size_t(b));
+          }
+          break;
+        case REF:
+          break;
+      }
+    }
+    first_bytes_[sid] = fb;
+    first_valid_[sid] = 1;
+    return first_bytes_[sid];
   }
   int32_t step_bytes(int32_t sid, const std::string& data) {
     for (unsigned char b : data) {
@@ -450,13 +512,16 @@ class Store {
       const TrieNode& nd = vc.nodes_[it.node];
       accepted.insert(accepted.end(), nd.tokens.begin(), nd.tokens.end());
       bool has_ctx = has(it.state, CTX);
+      const std::bitset<256> fb = first_bytes(it.state);   // copy: step() may grow the cache
       for (auto& [b, child] : nd.children) {
         bool ctx_child = it.ctx_seen || (has_ctx && (follow < 0 || follows_[follow][b]));
-        int64_t mk = (int64_t(it.state) << 8) | b;
-        auto m = memo.find(mk);
-        int32_t nxt;
-        if (m != memo.end()) { nxt = m->second; n_memo_hits_++; }
-        else { nxt = step(it.state, b); memo.emplace(mk, nxt); n_steps_++; }
+        int32_t nxt = 0;
+        if (fb[b]) {
+          int64_t mk = (int64_t(it.state) << 8) | b;
+          auto m = memo.find(mk);
+          if (m != memo.end()) { nxt = m->second; n_memo_hits_++; }
+          else { nxt = step(it.state, b); memo.emplace(mk, nxt); n_steps_++; }
+        }
         if (nxt) stack.push_back({child, nxt, ctx_child});
         else if (ctx_child) ctx_ranges.push_back({vc.nodes_[child].lo, vc.nodes_[child].hi});
       }
@@ -530,6 +595,10 @@ class Store {
   std::unordered_map<PosKey, Entry, PosKeyHash> entries_;
   std::vector<std::bitset<256>> follows_;
   std::unordered_map<std::string, int32_t> follow_ids_;
+  std::vector<int32_t> step_out_;
+  SeenSet step_seen_;
+  std::vector<std::bitset<256>> first_bytes_;   // per state id, filled on demand
+  std::vector<uint8_t> first_valid_;
   double build_s_ = 0;
   int64_t n_built_ = 0, n_lookups_ = 0;
   int64_t n_classified_ = 0, n_nodes_visited_ = 0, n_steps_ = 0, n_memo_hits_ = 0;

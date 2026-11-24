@@ -62,28 +62,32 @@ def _literal(v: Any) -> str:
     raise ValueError(f"not a JSON value: {v!r}")
 
 
+def _canon(schema: Any) -> Any:
+    if not isinstance(schema, dict):
+        return schema
+    out = {}
+    for k in _SEMANTIC_KEYS:
+        if k not in schema:
+            continue
+        v = schema[k]
+        if k == "properties":
+            v = [[name, _canon(sub)] for name, sub in v.items()]
+        elif k == "required":
+            v = sorted(v)
+        elif k == "items":
+            v = _canon(v)
+        elif k in ("anyOf", "oneOf"):
+            v = [_canon(x) for x in v]
+        out[k] = v
+    return out
+
+
 def canonical(schema: Any) -> str:
     """Canonical text of the parts of a schema that affect the language.
 
     Property order is kept (it changes the language); ``required`` is a set.
     """
-    if isinstance(schema, dict):
-        out = {}
-        for k in _SEMANTIC_KEYS:
-            if k not in schema:
-                continue
-            v = schema[k]
-            if k == "properties":
-                v = [[name, json.loads(canonical(sub))] for name, sub in v.items()]
-            elif k == "required":
-                v = sorted(v)
-            elif k in ("items",):
-                v = json.loads(canonical(v))
-            elif k in ("anyOf", "oneOf"):
-                v = [json.loads(canonical(x)) for x in v]
-            out[k] = v
-        return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
-    return json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(_canon(schema), ensure_ascii=False, separators=(",", ":"))
 
 
 def _digest(text: str) -> str:

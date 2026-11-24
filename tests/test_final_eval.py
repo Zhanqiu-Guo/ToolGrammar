@@ -236,3 +236,148 @@ def test_compact_tag_grammar(setup):
     assert not accepts(cpp_eng, cc, spaced)
     default = get_engine("toolgrammar_cpp", info)
     assert accepts(default, default.compile_tool_tags(tools), spaced)
+
+
+# ---- compile-time optimizations: same grammars, same sets ------------------------------------------------
+def _reference_follow(g, root):
+    """FOLLOW sets with plain Python sets (the implementation before the integer-set version)."""
+    from toolgrammar.grammar.ir import Dispatch, Lit, Ref, Repeat, reachable
+
+    n, rules = len(g.rules), reachable(g, root)
+    nullable, first = [False] * n, [set() for _ in range(n)]
+
+    def el_first(e):
+        if isinstance(e, Lit):
+            return {e.data[0]}, False
+        if isinstance(e, Ref):
+            return first[e.rule], nullable[e.rule]
+        if isinstance(e, Dispatch):
+            return set(range(256)), True
+        if isinstance(e, Repeat):
+            return {b for b in range(0x80) if e.cls.contains(b)}, True
+        s = {b for b in range(0x80) if e.contains(b)}
+        return (s | set(range(0xC2, 0xF5)) if e.allows_non_ascii else s), False
+
+    def seq_first(seq):
+        out = set()
+        for e in seq:
+            f, null = el_first(e)
+            out |= f
+            if not null:
+                return out, False
+        return out, True
+
+    changed = True
+    while changed:
+        changed = False
+        for r in rules:
+            for alt in g.rules[r]:
+                f, null = seq_first(alt)
+                if not f <= first[r]:
+                    first[r] |= f
+                    changed = True
+                if null and not nullable[r]:
+                    nullable[r] = changed = True
+    follow = [set() for _ in range(n)]
+    changed = True
+    while changed:
+        changed = False
+        for r in rules:
+            for alt in g.rules[r]:
+                for i, e in enumerate(alt):
+                    targets = (e.rule,) if isinstance(e, Ref) else (e.targets if isinstance(e, Dispatch) else ())
+                    if targets:
+                        f, null = seq_first(alt[i + 1:])
+                        add = f | (follow[r] if null else set())
+                        for t in targets:
+                            if not add <= follow[t]:
+                                follow[t] |= add
+                                changed = True
+    return first, follow, nullable
+
+
+@pytest.mark.parametrize("fmt", ["json", "json_ws", "tags"])
+def test_integer_follow_sets_equal_reference(fmt):
+    from toolgrammar.grammar.ir import Grammar, first_follow, first_follow_masks, mask_bytes
+    from toolgrammar.grammar.json_schema import SchemaCompiler
+    from toolgrammar.grammar.structural_tag import build_tag_grammar
+
+    tools = load_demo_tools() + make_toolset(6, "nested", "medium", seed=2) + make_toolset(4, "enum", "low", seed=3)
+    g = Grammar()
+    if fmt == "tags":
+        root = build_tag_grammar(g, tools)[0]
+    else:
+        root = SchemaCompiler(g, any_whitespace=fmt == "json_ws").compile_root(tool_call_schema(tools))
+    rfirst, rfollow, rnull = _reference_follow(g, root)
+    first, follow, null = first_follow(g, root)
+    assert (first, follow, null) == (rfirst, rfollow, rnull)
+    mfirst, mfollow, mnull = first_follow_masks(g, root)
+    assert [set(mask_bytes(m)) for m in mfollow] == rfollow and mnull == rnull
+
+
+def test_grammar_log_and_idempotent_define():
+    from toolgrammar.grammar.ir import Grammar, Lit, Ref
+
+    g = Grammar()
+    a = g.define("a", [(Lit(b"x"),)])
+    fwd = g.declare("b")
+    assert g.log == [a]                                   # a declaration alone is not a body
+    body = g.rules[a]
+    g.define("a", [(Lit(b"x"),)])
+    assert g.rules[a] is body and g.log == [a]            # same body: nothing changes, nothing logged
+    g.define("b", [(Ref(a),)])
+    star = g.star("s", Ref(a)).rule
+    g.define("a", [(Lit(b"y"),)])
+    assert g.log == [a, fwd, star, a]
+
+
+def test_per_tool_cache_builds_the_same_grammar(setup):
+    """compile_tool_calls assembles the root from cached per-tool results; it must be the rule the
+    schema compiler creates for tool_call_schema(tools), and repeat tools must not be recompiled."""
+    pytest.importorskip("xgrammar")
+    pytest.importorskip("toolgrammar._core")
+    tok, info = setup
+    pool = make_toolset(12, "nested", "medium", seed=4) + load_demo_tools()
+    for name in ("toolgrammar", "toolgrammar_cpp"):
+        eng, plain = get_engine(name, info), get_engine(name, info, tool_cache_size=0)
+        xg = get_engine("xgrammar", info)
+        for i, tools in enumerate([pool[:5], pool[3:9], pool[10:], [pool[0]], pool[:5][::-1]]):
+            rules_before = len(eng.grammar.rules)
+            c = eng.compile_tool_calls(tools)
+            # the schema compiler finds every rule already there, root included
+            n = len(eng.grammar.rules)
+            root = eng._compiler().compile_root(tool_call_schema(tools))
+            assert len(eng.grammar.rules) == n and n >= rules_before
+            if name == "toolgrammar":
+                assert c.payload[0].root == root
+            cp, rc = plain.compile_tool_calls(tools), xg.compile_tool_calls(tools)
+            for tr in make_traces(tok, tool_call_schema(tools), 3, info.stop_token_ids[0], seed=i):
+                assert replay(eng, c, tr, xg, rc).rejected_at is None
+                assert replay(plain, cp, tr, xg, rc).rejected_at is None
+        assert eng.tool_entry_hits > 0 and plain.tool_entry_hits == 0
+        assert len(eng.grammar.rules) == len(plain.grammar.rules)
+
+
+def test_tool_cache_key_is_the_definition_text(setup):
+    tok, info = setup
+    eng = get_engine("toolgrammar", info, policy="lazy")
+    tool = load_demo_tools()[0]
+    eng.compile_tool_calls([tool])
+    same = {"name": tool["name"], "description": "different words", "parameters": tool["parameters"]}
+    eng.compile_tool_calls([same, load_demo_tools()[1]])
+    assert eng.tool_entry_hits == 1                       # the description is not part of the grammar
+    changed = {"name": tool["name"], "parameters": {"type": "object", "properties": {"x": {"type": "string"}}}}
+    before = len(eng.grammar.rules)
+    eng.compile_tool_calls([changed])
+    assert eng.tool_entry_hits == 1 and len(eng.grammar.rules) > before   # same name, new schema: recompiled
+
+
+def test_stream_benchmark_checks_masks(setup):
+    pytest.importorskip("xgrammar")
+    pytest.importorskip("toolgrammar._core")
+    from bench_compile import run_stream
+
+    tok, info = setup
+    ref = get_engine("xgrammar@max_threads=1", info)
+    row = run_stream("toolgrammar_cpp", tok, info, "gpt2", (6, "medium", "dynamic", "nested", 1, 12, "synthetic"), 5, ref)
+    assert row["checked_steps"] > 50 and row["warm_engine_compile_ms"] > 0

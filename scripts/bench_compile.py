@@ -32,6 +32,7 @@ import time
 import numpy as np
 from transformers import AutoTokenizer
 
+from toolgrammar.eval.replay import replay
 from toolgrammar.eval.sysinfo import load_snapshot, system_info
 from toolgrammar.grammar import TokenizerInfo, allocate_bitmask, get_engine
 from toolgrammar.grammar.tokenizer_info import TOKENIZERS
@@ -84,7 +85,9 @@ def request_stream(n_tools, overlap, mode, n_requests, pool_size, complexity, se
             raise ValueError(mode)
 
 
-def run_request(engine, tok, info, tools, rng):
+def run_request(engine, tok, info, tools, rng, ref=None):
+    """Compile ``tools`` and decode one random valid call. With ``ref`` (a reference engine), the
+    trace is then replayed once more, untimed, and every mask is compared with the reference."""
     t0 = time.perf_counter()
     compiled = engine.compile_tool_calls(tools)
     t1 = time.perf_counter()
@@ -99,12 +102,18 @@ def run_request(engine, tok, info, tools, rng):
         m.fill_next_token_bitmask(bm)
         masks.append(time.perf_counter() - s)
         assert m.accept_token(t)
+    checked = 0
+    if ref is not None:
+        replay(engine, compiled, trace, ref, ref.compile_tool_calls(tools))      # raises on any differing mask
+        checked = len(trace)
     return {"compile_ms": (t1 - t0) * 1e3, "first_mask_ms": (t1 - t0 + masks[0]) * 1e3,
             "total_ms": (t1 - t0 + sum(masks)) * 1e3, "steps": len(trace),
-            "max_mask_ms": max(masks) * 1e3, "n_tools": len(tools)}
+            # the engine's own compile timer: for XGrammar it leaves out our schema normalization
+            "engine_compile_ms": compiled.compile_s * 1e3,
+            "max_mask_ms": max(masks) * 1e3, "n_tools": len(tools), "checked_steps": checked}
 
 
-def run_stream(name, tok, info, tokenizer, stream_args, n_requests):
+def run_stream(name, tok, info, tokenizer, stream_args, n_requests, ref=None):
     """One fresh engine (cold start) over one request stream -> result row."""
     n, overlap, mode, complexity, seed, pool, workload = stream_args
     before = load_snapshot()
@@ -112,7 +121,7 @@ def run_stream(name, tok, info, tokenizer, stream_args, n_requests):
     rng = random.Random(seed)
     reqs, snaps = [], []
     for tools in request_stream(n, overlap, mode, n_requests, pool, complexity, seed, workload):
-        reqs.append(run_request(engine, tok, info, tools, rng))
+        reqs.append(run_request(engine, tok, info, tools, rng, ref))
         st = engine.stats()
         snaps.append((st.get("store_lookups"), st.get("store_built"), st.get("grammar_cache_hits")))
     cold, warm = reqs[0], reqs[1:]
@@ -131,7 +140,9 @@ def run_stream(name, tok, info, tokenizer, stream_args, n_requests):
            "warm_grammar_cache_hit_rate": ((snaps[-1][2] - snaps[0][2]) / (len(snaps) - 1)
                                            if shared and len(snaps) > 1 else float("nan")),
            "cold_compile_ms": cold["compile_ms"], "cold_first_mask_ms": cold["first_mask_ms"],
-           "cold_total_ms": cold["total_ms"],
+           "cold_total_ms": cold["total_ms"], "cold_engine_compile_ms": cold["engine_compile_ms"],
+           "warm_engine_compile_ms": agg("engine_compile_ms"),
+           "checked_steps": sum(r["checked_steps"] for r in reqs),
            "warm_compile_ms": agg("compile_ms"), "warm_first_mask_ms": agg("first_mask_ms"),
            "warm_total_ms": agg("total_ms"), "warm_first_mask_ms_median": med("first_mask_ms"),
            "warm_total_ms_median": med("total_ms"), "warm_max_mask_ms": agg("max_mask_ms"),
@@ -163,11 +174,14 @@ def main():
                    help="tool pool size for dynamic tool sets (at least twice --n-tools is used)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--repeats", type=int, default=1, help="repeat with seeds seed, seed+1, ...")
+    p.add_argument("--check-against", default=None,
+                   help="reference engine: after timing a request, replay it and compare every mask bit for bit")
     p.add_argument("--out", default=None)
     args = p.parse_args()
 
     tok = AutoTokenizer.from_pretrained(TOKENIZERS.get(args.tokenizer, args.tokenizer))
     info = TokenizerInfo.from_huggingface(tok)
+    ref = get_engine(args.check_against, info) if args.check_against else None
     env = system_info()
     print(json.dumps({"env": env}), flush=True)
     synthetic = args.workload == "synthetic"
@@ -187,7 +201,7 @@ def main():
         pool = max(args.pool, 2 * n)
         for name in args.engines:
             row = run_stream(name, tok, info, args.tokenizer, (n, overlap, mode, complexity, seed, pool, args.workload),
-                             args.requests)
+                             args.requests, ref)
             row.update({"rep": rep_i, "commit": env["commit"], "xgrammar_version": env["xgrammar"]})
             short = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in row.items()
                      if not k.startswith("req_")}
