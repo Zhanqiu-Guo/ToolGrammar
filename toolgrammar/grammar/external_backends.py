@@ -232,10 +232,13 @@ class OutlinesEngine(GrammarEngine):
     * JSON layout: outlines' default whitespace pattern ``[ ]?`` (an optional space wherever JSON
       allows whitespace), a superset of our ``", "`` / ``": "`` layout. One pattern is used for
       every position, so the exact XGrammar layout cannot be configured.
-    * Strings accept no ``\\uXXXX`` escapes and no raw U+007F-U+009F; nesting of untyped values is
-      bounded (``max_recursion_depth=3``) because the language must be regular.
+    * Strings accept no ``\\uXXXX`` escapes and no raw U+007F-U+009F.
+    * Untyped values (``{}``) are refused: outlines-core 0.2.14 joins the alternatives of "any
+      value" without grouping them, so ``{"v": <any>}`` compiles to ``{"v": true|false`` *or* a bare
+      ``null`` / number / string / ..., which is not the schema's language.
     """
     name = "outlines"
+    _TYPED = ("type", "enum", "const", "anyOf", "oneOf", "allOf", "$ref", "properties")
 
     def __init__(self, tokenizer_info: TokenizerInfo, whitespace_pattern: str | None = None):
         super().__init__(tokenizer_info)
@@ -256,7 +259,19 @@ class OutlinesEngine(GrammarEngine):
         self.vocab_init_s = time.perf_counter() - t
         self._regex_chars = 0
 
+    @classmethod
+    def _has_untyped(cls, schema: Any) -> bool:
+        if not isinstance(schema, dict):
+            return False
+        if not any(k in schema for k in cls._TYPED):
+            return True
+        subs = list(schema.get("properties", {}).values()) + [schema.get("items")]
+        subs += [x for k in ("anyOf", "oneOf", "allOf") for x in schema.get(k, [])]
+        return any(cls._has_untyped(x) for x in subs)
+
     def compile_json_schema(self, schema: Schema) -> CompiledGrammar:
+        if self._has_untyped(json.loads(schema) if isinstance(schema, str) else schema):
+            raise NotImplementedError("outlines: untyped values are mis-compiled by outlines-core (see class docstring)")
         t = time.perf_counter()
         regex = self._build_regex(self._schema_str(schema), self.whitespace_pattern)
         index = self._oc.Index(regex, self.vocabulary)
