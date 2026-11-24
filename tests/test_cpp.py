@@ -88,6 +88,7 @@ def test_cpp_jit_warms_only_selected_tool(setup):
         assert m.accept_token(t)
     m.allowed_tokens()
     assert eng.stats()["tools_warmed"] == 1
+    assert eng.stats()["lazy_built"] == 1                       # and only its argument grammar was built
 
 
 def test_cpp_vocab_released_with_tokenizer_info():

@@ -12,6 +12,7 @@ from both implementations and from XGrammar.
 """
 from __future__ import annotations
 
+import json
 import time
 import weakref
 from typing import Any, Dict, List
@@ -22,6 +23,7 @@ from .base import CompiledGrammar, GrammarEngine, GrammarMatcher
 from .bitmask import bitmask_size, bitmask_to_bool
 from .cached import CachedEngine
 from .dispatch import JSON_VALUE_FOLLOW, ToolGrammarEngine
+from .json_schema import _digest, json_literal
 from .ir import (CharClass, Dispatch, Grammar, Lit, Ref, Repeat, bytes_mask, first_follow_masks, mask_bytes,
                  reachable)
 from .tokenizer_info import TokenizerInfo
@@ -111,30 +113,51 @@ def follow_ids(store, g: Grammar, root: int, rules: List[int], context_expansion
 
 
 class CppMatcher(GrammarMatcher):
-    def __init__(self, view, vocab_size: int):
-        self._m = _core().Matcher(view)
+    """``on_lazy(rule_id)``: called when the parser needs a rule that was declared lazy (the
+    argument grammar of a tool that is being called for the first time); it must build the rule,
+    after which the interrupted operation is simply repeated."""
+
+    def __init__(self, view, vocab_size: int, on_lazy=None):
+        self._lazy_error = _core().LazyRule
+        self._on_lazy = on_lazy
+        self._m = self._retry(_core().Matcher, view)
         self.vocab_size = vocab_size
         self._words = bitmask_size(vocab_size)
+
+    def _retry(self, fn, *args):
+        while True:
+            try:
+                return fn(*args)
+            except self._lazy_error as e:
+                if self._on_lazy is None:
+                    raise
+                self._on_lazy(int(str(e)))
 
     def fill_next_token_bitmask(self, bitmask: np.ndarray) -> None:
         row = bitmask[0] if bitmask.ndim == 2 else bitmask
         if not (row.flags.c_contiguous and row.dtype == np.int32):
             raise ValueError("bitmask must be a C-contiguous int32 array")
-        self._m.fill(row)
+        try:
+            self._m.fill(row)
+        except self._lazy_error:
+            self._retry(self._m.fill, row)
 
     def allowed_tokens(self) -> np.ndarray:
         bm = np.zeros(self._words, dtype=np.int32)
-        self._m.fill(bm)
+        self.fill_next_token_bitmask(bm)
         return bitmask_to_bool(bm, self.vocab_size)
 
     def accept_token(self, token_id: int) -> bool:
-        return self._m.accept(int(token_id))
+        try:
+            return self._m.accept(int(token_id))
+        except self._lazy_error:
+            return self._retry(self._m.accept, int(token_id))
 
     def is_terminated(self) -> bool:
         return self._m.terminated()
 
     def reset(self) -> None:
-        self._m.reset()
+        self._retry(self._m.reset)
 
     def rollback(self, num_tokens: int) -> None:
         self._m.rollback(num_tokens)
@@ -199,13 +222,63 @@ class CppCachedEngine(CachedEngine):
         return s
 
 
+class LazyToolEntry:
+    """One tool whose argument grammar is built on first use (``lazy_tools``).
+
+    Grammar pieces (``<d>`` = digest of the tool definition text)::
+
+        lazybranch_<d> ::= "\"<name>\"" lazytail_<d>
+        lazytail_<d>   ::= ", " "\"arguments\"" ": " lazyargs_<d> "}"
+        lazyargs_<d>   ::= <argument grammar>          (declared now, defined when first entered)
+    """
+
+    __slots__ = ("key", "tool", "branch", "tail", "lazy", "built_at", "args")
+
+    def __init__(self, key: str, tool: Dict[str, Any], branch: int, tail: int, lazy: int):
+        self.key = key                # digest of the definition text: identity for the whole-grammar cache
+        self.tool = tool
+        self.branch, self.tail, self.lazy = branch, tail, lazy
+        self.built_at = 0             # engine lazy version at which the argument grammar was built (0: not yet)
+        self.args: List[int] = []     # rules of the argument grammar once built
+
+    @property
+    def envelope(self) -> List[int]:
+        return [self.branch, self.tail]
+
+    def jit_rules(self) -> List[int]:
+        """Rules classified when a call first enters this tool: everything after the name."""
+        return [self.tail, self.lazy] + self.args
+
+
+class LazyGrammar:
+    """Compiled tool-call grammar whose tools may still be unbuilt (payload of CompiledGrammar)."""
+
+    __slots__ = ("view", "root", "entries", "version")
+
+    def __init__(self, view, root: int, entries: List[LazyToolEntry], version: int):
+        self.view, self.root, self.entries, self.version = view, root, entries, version
+
+
 class CppToolGrammarEngine(ToolGrammarEngine):
-    """Stage 3 (config 4) on the C++ core: engine-wide store shared across grammars and requests."""
+    """Stage 3 (config 4) on the C++ core: engine-wide store shared across grammars and requests.
+
+    With ``lazy_tools`` (default for the JIT policy) a request only builds, per tool, the name
+    literal and a placeholder for its arguments. The argument grammar of a tool is compiled the
+    first time a call enters it (the C++ parser raises ``LazyRule``, the matcher wrapper calls
+    back here, and the interrupted operation is repeated), so the cost of a request follows the
+    tools that are called, not the tools that are offered. The language is the one of
+    ``tool_call_schema(tools)``; ``lazy_tools=False`` compiles every tool's grammar up front and
+    defers only the mask classification (the earlier JIT).
+    """
 
     name = "toolgrammar_cpp"
 
-    def __init__(self, tokenizer_info: TokenizerInfo, prewarm: bool = True, **kw):
+    def __init__(self, tokenizer_info: TokenizerInfo, prewarm: bool = True, lazy_tools: bool = True, **kw):
         super().__init__(tokenizer_info, **kw)
+        self.lazy_tools = lazy_tools and self.policy == "jit"
+        self._lazy_by_rule: Dict[int, LazyToolEntry] = {}
+        self.lazy_version = 0                    # bumped whenever an argument grammar is built
+        self.lazy_built = 0
         self._last_view = None
         self.profile: Dict[str, float] = {}      # cumulative compile time per phase (ms)
         self.prewarm_ms = 0.0
@@ -239,6 +312,85 @@ class CppToolGrammarEngine(ToolGrammarEngine):
         self.sync = GrammarSync(self.grammar, self.cstore)
         self._follow_interned: Dict[int, int] = {}
 
+    # ---- lazy per-tool argument grammars ----------------------------------------------------------
+    def _tool_entry(self, tool: Dict[str, Any]):
+        if not self.lazy_tools:
+            return super()._tool_entry(tool)
+        raw = json.dumps([tool["name"], tool.get("parameters")], ensure_ascii=False)
+        entry = self._tool_entries.get(raw)
+        if entry is not None:
+            self._tool_entries.move_to_end(raw)
+            self.tool_entry_hits += 1
+            return entry
+        comp, g = self._compiler(), self.grammar
+        d = _digest(raw + comp.sfx)
+        lazy = g.declare(f"lazyargs_{d}")
+        tail = g.define(f"lazytail_{d}", [comp.comma() + (Lit(b'"arguments"'),) + comp.colon() + (Ref(lazy),)
+                                          + comp.ws() + (Lit(b"}"),)])
+        branch = g.define(f"lazybranch_{d}", [(Lit(json_literal(tool["name"])), Ref(tail))])
+        entry = LazyToolEntry(d, tool, branch, tail, lazy)
+        if g.rules[lazy]:                        # the same definition was built before it left the LRU
+            entry.built_at, entry.args = self.lazy_version, reachable(g, lazy)[1:]
+        else:
+            self.cstore.set_lazy(lazy)
+        self._lazy_by_rule[lazy] = entry
+        self._tool_entries[raw] = entry
+        if len(self._tool_entries) > self.tool_entry_limit:
+            self._tool_entries.popitem(last=False)
+        return entry
+
+    def _compile_entries(self, entries, t0: float) -> CompiledGrammar:
+        if not self.lazy_tools:
+            return super()._compile_entries(entries, t0)
+        comp, g = self._compiler(), self.grammar
+        t1 = time.perf_counter()
+        head = g.define("toolhead" + comp.sfx, [(Lit(b"{"),) + comp.ws() + (Lit(b'"name"'),) + comp.colon()])
+        d = _digest("\n".join(e.key for e in entries) + comp.sfx)
+        choice = g.define(f"lazychoice_{d}", [(Ref(e.branch),) for e in entries])
+        root = g.define(f"lazyroot_{d}", [(Ref(head), Ref(choice))])
+        self.sync.sync()
+        t2 = time.perf_counter()
+        rules = reachable(g, root)
+        fids = follow_ids(self.cstore, g, root, rules, self.context_expansion, widen=self.widen_follow,
+                          interned=self._follow_interned)
+        t3 = time.perf_counter()
+        tool_of_rule = {r: k for k, e in enumerate(entries) for r in e.envelope}
+        tool_rules = [e.jit_rules() for e in entries]
+        view = _core().View(self.cstore, root, fids, tool_of_rule, tool_rules, True)
+        # at compile time: the shared head and every tool's name; the rest of a tool when it is called
+        view.precompute([root, choice, head] + [e.branch for e in entries])
+        t4 = time.perf_counter()
+        self._last_view = view
+        self.compiles += 1
+        for key, dt in (("schema_ms", t1 - t0), ("sync_ms", t2 - t1), ("follow_ms", t3 - t2), ("classify_ms", t4 - t3)):
+            self.profile[key] = self.profile.get(key, 0.0) + dt * 1e3
+        return CompiledGrammar(LazyGrammar(view, root, list(entries), self.lazy_version), time.perf_counter() - t0)
+
+    def _build_lazy(self, lg: LazyGrammar, rule: int) -> None:
+        """Build the argument grammar behind lazy rule ``rule`` and bring ``lg`` up to date."""
+        from toolgrammar.workloads.tool_call import normalize_tool
+
+        t = time.perf_counter()
+        entry = self._lazy_by_rule[rule]
+        if not entry.built_at:
+            g = self.grammar
+            args = self._compiler().value(normalize_tool(entry.tool)["parameters"])
+            g.define(g.names[entry.lazy], [(args,)])
+            self.lazy_version += 1
+            self.lazy_built += 1
+            entry.built_at, entry.args = self.lazy_version, reachable(g, entry.lazy)[1:]
+        self._refresh(lg)
+        self.profile["lazy_ms"] = self.profile.get("lazy_ms", 0.0) + (time.perf_counter() - t) * 1e3
+
+    def _refresh(self, lg: LazyGrammar) -> None:
+        """New rules exist below ``lg.root``: sync them, recompute FOLLOW ids, tell the view."""
+        self.sync.sync()
+        rules = reachable(self.grammar, lg.root)
+        fids = follow_ids(self.cstore, self.grammar, lg.root, rules, self.context_expansion, widen=self.widen_follow,
+                          interned=self._follow_interned)
+        lg.view.refresh(fids, [e.jit_rules() for e in lg.entries])
+        lg.version = self.lazy_version
+
     def _finish(self, root: int, tool_of_rule: Dict[int, int], tool_rules: List[List[int]], t0) -> CompiledGrammar:
         t1 = time.perf_counter()                 # schema -> IR (Python) is done
         self.sync.sync()
@@ -263,18 +415,26 @@ class CppToolGrammarEngine(ToolGrammarEngine):
         return CompiledGrammar(view, time.perf_counter() - t0)
 
     def matcher(self, compiled: CompiledGrammar) -> GrammarMatcher:
-        return CppMatcher(compiled.payload, self.vocab_size)
+        lg = compiled.payload
+        if not isinstance(lg, LazyGrammar):
+            return CppMatcher(lg, self.vocab_size)
+        if any(e.built_at > lg.version for e in lg.entries):     # a tool was built through another grammar
+            self._refresh(lg)
+        return CppMatcher(lg.view, self.vocab_size, on_lazy=lambda rule: self._build_lazy(lg, rule))
 
     def stats(self) -> Dict[str, Any]:
         s = {"trie_nodes": self.vocab.n_nodes, "vocab_bytes": self.vocab.memory_bytes,
-             "grammar_rules": len(self.grammar.rules),
+             "grammar_rules": len(self.grammar.rules), "lazy_built": self.lazy_built,
              "compiles": self.compiles, "grammar_cache_hits": self.grammar_cache_hits,
              "tool_entry_hits": self.tool_entry_hits}
         s.update(self.cstore.stats())
         if self._last_view is not None:
             s.update(self._last_view.stats())
         # C++ heap the engine holds: the shared store plus every grammar view in the whole-grammar cache
-        views = {id(c.payload): c.payload for c in self.grammar_cache.values()}
+        views = {}
+        for c in self.grammar_cache.values():
+            v = c.payload.view if isinstance(c.payload, LazyGrammar) else c.payload
+            views[id(v)] = v
         if self._last_view is not None:
             views[id(self._last_view)] = self._last_view
         s["memory_bytes"] = s["store_memory_bytes"] + sum(v.memory_bytes for v in views.values())

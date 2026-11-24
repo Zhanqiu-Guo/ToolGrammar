@@ -217,6 +217,10 @@ class ToolGrammarEngine(GrammarEngine):
         hit = self._cached(key)
         if hit is not None:
             return CompiledGrammar(hit.payload, time.perf_counter() - t)
+        return self._remember(key, self._compile_entries(entries, t))
+
+    def _compile_entries(self, entries: List["ToolEntry"], t0: float) -> CompiledGrammar:
+        """Assemble the grammar of one request from per-tool entries."""
         # Root: the anyOf over the tool objects, named as SchemaCompiler.value() would name it
         # for tool_call_schema(tools) (the canonical text of an anyOf is the list of its
         # members' canonical texts), so the grammar is the same as compiling that schema.
@@ -231,7 +235,7 @@ class ToolGrammarEngine(GrammarEngine):
             root = g.ref(name).rule
         tool_of_rule = {r: k for k, e in enumerate(entries) for r in e.envelope}
         tool_rules = [e.args for e in entries]
-        return self._remember(key, self._finish(root, tool_of_rule, tool_rules, t))
+        return self._finish(root, tool_of_rule, tool_rules, t0)
 
     def compile_tool_tags(self, tools: List[Dict[str, Any]]) -> CompiledGrammar:
         from .structural_tag import build_tag_grammar

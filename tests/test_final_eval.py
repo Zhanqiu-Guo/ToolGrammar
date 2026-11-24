@@ -338,7 +338,7 @@ def test_per_tool_cache_builds_the_same_grammar(setup):
     pytest.importorskip("toolgrammar._core")
     tok, info = setup
     pool = make_toolset(12, "nested", "medium", seed=4) + load_demo_tools()
-    for name in ("toolgrammar", "toolgrammar_cpp"):
+    for name in ("toolgrammar", "toolgrammar_cpp@lazy_tools=false"):
         eng, plain = get_engine(name, info), get_engine(name, info, tool_cache_size=0)
         xg = get_engine("xgrammar", info)
         for i, tools in enumerate([pool[:5], pool[3:9], pool[10:], [pool[0]], pool[:5][::-1]]):
@@ -400,3 +400,79 @@ def test_prewarm_moves_string_classification_to_construction(setup):
             assert replay(eng, c, tr, xg, rc).rejected_at is None
         built[prewarm] = eng.stats()["store_built"] - at_start
     assert built[True] < built[False]                    # the string entries were already there
+
+
+# ---- lazy per-tool argument grammars ----------------------------------------------------------------------
+def _call_tokens(tok, tool, seed=0):
+    import random
+
+    from toolgrammar.workloads.instances import dumps, random_instance
+    from toolgrammar.workloads.tool_call import normalize_tool
+
+    t = normalize_tool(tool)
+    call = {"name": t["name"], "arguments": random_instance(t["parameters"], random.Random(seed))}
+    return tok.encode(dumps(call), add_special_tokens=False) + [50256]
+
+
+@pytest.mark.parametrize("ws", [False, True], ids=["compact", "any_ws"])
+def test_lazy_tools_build_only_what_is_called(setup, ws):
+    """The argument grammar of a tool is built when a call first enters it; masks stay those of
+    XGrammar for the whole tool set, whatever was or was not built."""
+    pytest.importorskip("xgrammar")
+    pytest.importorskip("toolgrammar._core")
+    tok, info = setup
+    tools = load_demo_tools() + make_toolset(8, "nested", "medium", seed=6)
+    eng = get_engine("toolgrammar_cpp", info, any_whitespace=ws)
+    xg = get_engine("xgrammar", info, any_whitespace=ws)
+    c, rc = eng.compile_tool_calls(tools), xg.compile_tool_calls(tools)
+    assert eng.stats()["lazy_built"] == 0                          # compiling builds no argument grammar
+    rules_after_compile = eng.stats()["grammar_rules"]
+    called = [tools[1], tools[7], tools[1]]
+    for i, tool in enumerate(called):
+        assert replay(eng, c, _call_tokens(tok, tool, i), xg, rc).rejected_at is None
+    assert eng.stats()["lazy_built"] == 2 and eng.stats()["grammar_rules"] > rules_after_compile
+    # a tool built through one grammar is ready in another grammar that contains it
+    other = [tools[7], tools[2], tools[1]]
+    c2, rc2 = eng.compile_tool_calls(other), xg.compile_tool_calls(other)
+    for i, tool in enumerate(other):
+        assert replay(eng, c2, _call_tokens(tok, tool, 10 + i), xg, rc2).rejected_at is None
+    assert eng.stats()["lazy_built"] == 3
+    # and the first grammar still works after tools were built behind its back
+    assert replay(eng, c, _call_tokens(tok, tools[2], 20), xg, rc).rejected_at is None
+    assert eng.stats()["lazy_built"] == 3
+
+
+def test_lazy_tools_accept_without_masks_and_rollback(setup):
+    """Callers that only accept tokens (no mask) and matcher rollback / reset also trigger the build."""
+    pytest.importorskip("toolgrammar._core")
+    tok, info = setup
+    tools = load_demo_tools()
+    eng = get_engine("toolgrammar_cpp", info)
+    ref = get_engine("toolgrammar_cpp", info, lazy_tools=False)
+    m, r = eng.matcher(eng.compile_tool_calls(tools)), ref.matcher(ref.compile_tool_calls(tools))
+    ids = _call_tokens(tok, tools[3], 1)
+    for t in ids[:-1]:
+        assert m.accept_token(t) and r.accept_token(t)
+    assert eng.stats()["lazy_built"] == 1
+    m.rollback(5), r.rollback(5)
+    assert np.array_equal(m.allowed_tokens(), r.allowed_tokens())
+    m.reset(), r.reset()
+    for t in _call_tokens(tok, tools[0], 2):
+        assert np.array_equal(m.allowed_tokens(), r.allowed_tokens())
+        assert m.accept_token(t) and r.accept_token(t)
+    assert m.is_terminated() and eng.stats()["lazy_built"] == 2
+
+
+def test_lazy_rule_error_without_handler():
+    """The C++ parser refuses to enter a lazy rule instead of treating it as a rule that matches nothing."""
+    core = pytest.importorskip("toolgrammar._core")
+    vocab = core.Vocab([b"a", b"b", b"ab", b""], [3], [3])
+    store = core.Store(vocab)
+    store.set_rule(0, [[("L", b"a"), ("R", 1)]])
+    store.set_lazy(1)
+    view = core.View(store, 0, [-1, -1], {}, [], False)
+    m = core.Matcher(view)
+    with pytest.raises(core.LazyRule, match="^1$"):
+        m.accept(0)                                               # "a" then the lazy rule
+    store.set_rule(1, [[("L", b"b")]])
+    assert m.accept(0) and m.accept(1)

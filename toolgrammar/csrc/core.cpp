@@ -66,6 +66,17 @@ struct Elem {
 using Seq = std::vector<Elem>;
 using Rule = std::vector<Seq>;
 
+// Thrown when the parser has to enter a rule that was declared lazy and has no body yet (the
+// argument grammar of a tool no call has selected so far). The Python side builds the rule and
+// repeats the operation; nothing is committed before the throw (no mask entry is stored, the
+// matcher state does not advance).
+struct LazyRule : public std::exception {
+  int32_t rule;
+  std::string msg;
+  explicit LazyRule(int32_t r) : rule(r), msg(std::to_string(r)) {}
+  const char* what() const noexcept override { return msg.c_str(); }
+};
+
 // (rule, parent) pairs already entered while expanding one parser step. A handful of entries at
 // most, so a linear scan over a reused vector beats a hash set that allocates on every step.
 struct SeenSet {
@@ -232,9 +243,18 @@ class Store {
   }
 
   // ---- grammar sync (from the Python IR) ----------------------------------------
+  // Declares ``rid`` as a rule whose body comes later. Entering it before then throws LazyRule.
+  void set_lazy(int32_t rid) {
+    if (rid >= int32_t(rules_.size())) rules_.resize(rid + 1);
+    if (rid >= int32_t(lazy_.size())) lazy_.resize(rid + 1, 0);
+    if (rules_[rid].empty()) lazy_[rid] = 1;
+  }
+  bool is_lazy(int32_t rid) const { return rid < int32_t(lazy_.size()) && lazy_[rid]; }
+
   void set_rule(int32_t rid, const py::list& alts) {
     if (rid >= int32_t(rules_.size())) rules_.resize(rid + 1);
     else if (!rules_[rid].empty()) first_valid_.assign(first_valid_.size(), 0);   // redefinition
+    if (rid < int32_t(lazy_.size())) lazy_[rid] = 0;
     Rule rule;
     for (auto alt_h : alts) {
       Seq seq;
@@ -330,6 +350,7 @@ class Store {
   }
   void enter(int32_t target, int32_t r, int32_t a, int32_t p, int32_t parent, std::vector<int32_t>& out,
              SeenSet& seen) {
+    if (is_lazy(target)) throw LazyRule(target);
     int32_t child_parent = (p == int32_t(rules_[r][a].size()) - 1) ? parent : frame(r, a, p, 0, parent);
     int64_t key = (int64_t(target) << 32) | uint32_t(child_parent);
     if (!seen.insert(key)) return;
@@ -493,7 +514,13 @@ class Store {
     auto it = entries_.find(k);
     if (it != entries_.end()) { if (built) *built = false; return it->second; }
     auto t0 = std::chrono::steady_clock::now();
-    Entry e = classify(r, a, p, sub, follow);
+    Entry e;
+    try {
+      e = classify(r, a, p, sub, follow);
+    } catch (const LazyRule&) {
+      n_lookups_--;                      // the lookup is repeated once the rule exists
+      throw;
+    }
     build_s_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     n_built_++;
     if (built) *built = true;
@@ -601,6 +628,7 @@ class Store {
   std::unordered_map<PosKey, Entry, PosKeyHash> entries_;
   std::vector<std::bitset<256>> follows_;
   std::unordered_map<std::string, int32_t> follow_ids_;
+  std::vector<uint8_t> lazy_;                   // rule id -> declared, body not built yet
   std::vector<int32_t> step_out_;
   SeenSet step_seen_;
   std::vector<std::bitset<256>> first_bytes_;   // per state id, filled on demand
@@ -617,7 +645,14 @@ class View {
        const std::unordered_map<int32_t, int32_t>& tool_of_rule, const std::vector<std::vector<int32_t>>& tool_rules,
        bool jit)
       : store_(std::move(store)), root_(root), follow_(follow_of_rule), tool_of_rule_(tool_of_rule),
-        tool_rules_(tool_rules), jit_(jit) {}
+        tool_rules_(tool_rules), jit_(jit) {
+    index_jit_rules();
+  }
+
+  void index_jit_rules() {
+    jit_rules_.clear();
+    for (auto& rules : tool_rules_) jit_rules_.insert(rules.begin(), rules.end());
+  }
 
   int32_t follow(int32_t rule) const { return rule < int32_t(follow_.size()) ? follow_[rule] : -1; }
 
@@ -641,18 +676,29 @@ class View {
 
   const Entry& lookup(int32_t config) {
     Frame f = store_->frames_[config];
-    // Per-tool JIT only on a miss (as in SharedMaskCache.lookup): envelope positions shared by
-    // all tools' anyOf alternatives must not warm every tool.
-    if (jit_ && !tool_rules_.empty() && !local_.count(PosKey{f.rule, f.alt, f.pos, 0, f.sub})) {
+    // Per-tool JIT: the first lookup of a position inside a tool's lazily classified rules
+    // classifies all of them at once. Envelope positions (shared by the tools' alternatives, or
+    // a tool's name) never trigger it, so reading a name does not warm every tool.
+    if (jit_ && jit_rules_.count(f.rule) && !local_.count(PosKey{f.rule, f.alt, f.pos, 0, f.sub})) {
       int32_t tool = tool_of(config);
       if (tool >= 0 && !warmed_.count(tool)) {
-        warmed_.insert(tool);
         auto t0 = std::chrono::steady_clock::now();
-        precompute(tool_rules_[tool]);
+        precompute(tool_rules_[tool]);       // may throw LazyRule: then the tool is warmed on the retry
+        warmed_.insert(tool);
         jit_s_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
       }
     }
     return lookup_pos(f.rule, f.alt, f.pos, f.sub);
+  }
+
+  // After lazy rules were built: new FOLLOW ids (the grammar grew) and the rules of each tool.
+  // Positions resolved so far are looked up again, because their FOLLOW id may have changed.
+  void refresh(const std::vector<int32_t>& follow_of_rule, const std::vector<std::vector<int32_t>>& tool_rules) {
+    follow_ = follow_of_rule;
+    tool_rules_ = tool_rules;
+    index_jit_rules();
+    local_.clear();
+    warmed_.clear();
   }
 
   int32_t tool_of(int32_t config) const {
@@ -689,6 +735,7 @@ class View {
   std::vector<std::vector<int32_t>> tool_rules_;
   bool jit_;
   std::unordered_set<int32_t> warmed_;
+  std::unordered_set<int32_t> jit_rules_;       // every rule listed in tool_rules_
   std::unordered_map<PosKey, const Entry*, PosKeyHash> local_;
   int64_t new_entries_ = 0, hits_ = 0;
   double jit_s_ = 0;
@@ -846,6 +893,7 @@ PYBIND11_MODULE(_core, m) {
   m.def("apply_bitmask", &apply_bitmask<double>, py::arg("logits").noconvert(), py::arg("bitmask").noconvert());
   m.def("masked_argmax", &masked_argmax<float>, py::arg("logits").noconvert(), py::arg("bitmask").noconvert());
   m.def("masked_argmax", &masked_argmax<double>, py::arg("logits").noconvert(), py::arg("bitmask").noconvert());
+  py::register_exception<LazyRule>(m, "LazyRule");
   py::class_<Vocab, std::shared_ptr<Vocab>>(m, "Vocab")
       .def(py::init<const std::vector<py::bytes>&, const std::vector<int32_t>&, const std::vector<int32_t>&>())
       .def_property_readonly("n_nodes", &Vocab::n_nodes)
@@ -854,6 +902,7 @@ PYBIND11_MODULE(_core, m) {
   py::class_<Store, std::shared_ptr<Store>>(m, "Store")
       .def(py::init<std::shared_ptr<Vocab>>())
       .def("set_rule", &Store::set_rule)
+      .def("set_lazy", &Store::set_lazy)
       .def_property_readonly("n_rules", &Store::n_rules)
       .def("intern_follow", &Store::intern_follow)
       .def("stats", &Store::stats);
@@ -861,6 +910,7 @@ PYBIND11_MODULE(_core, m) {
       .def(py::init<std::shared_ptr<Store>, int32_t, const std::vector<int32_t>&,
                     const std::unordered_map<int32_t, int32_t>&, const std::vector<std::vector<int32_t>>&, bool>())
       .def("precompute", &View::precompute, py::call_guard<py::gil_scoped_release>())
+      .def("refresh", &View::refresh)
       .def_property_readonly("memory_bytes", &View::memory_bytes)
       .def("stats", &View::stats);
   py::class_<Matcher>(m, "Matcher")

@@ -278,10 +278,26 @@ the JSON string rule, whose few positions each walk most of the vocabulary trie.
 | [mod] | `toolgrammar/csrc/core.cpp` | third storage form for mask entries: when the rejected list is the short one, the accepted set is also kept as a packed bitmask (`Entry::dense`) and the matcher ORs words; the matcher no longer copies the configuration list or the vocabulary bitmask per mask | no allocation and no per-token clearing on the mask path |
 | [mod] | `scripts/bench_memory.py` | `engine_init_ms`: engine construction time in a fresh process | prewarm and the vocabulary trie are paid at construction, so construction time is reported next to cold compile time |
 
+### Lazy per-tool argument grammars (XGrammar-2's JIT grammar compilation)
+With the per-tool cache a request made of new tools still compiled every tool's argument grammar,
+although a call uses one of them. llguidance, which precomputes nothing, was then faster than us
+on tool sets it had never seen (4.9 vs 8.3 ms at 32 tools).
+
+| | File | Change | Effect (32 / 128 new tools per request, GPT-2, provisional) |
+|---|---|---|---|
+| [mod] | `toolgrammar/grammar/cpp.py` | `lazy_tools` (default with the JIT policy): a request builds, per tool, only `lazybranch ::= "\"<name>\"" lazytail` and `lazytail ::= ", \"arguments\": " lazyargs "}"`, with `lazyargs` declared but not defined; the root is `toolhead lazychoice` (`{"name": ` once, then one branch per tool). `_build_lazy()` compiles a tool's argument grammar when a call first enters it and refreshes the grammar view (new rules, FOLLOW ids). `lazy_tools=False` is the earlier JIT (all grammars compiled up front, classification deferred) | total grammar time per request 8.3 -> 1.4 ms (32 tools), 33.7 -> 4.0 ms (128 tools); cold first mask 8.0 -> 0.8 ms |
+| [mod] | `toolgrammar/csrc/core.cpp` | `Store::set_lazy`; entering a lazy rule throws `LazyRule(rule)` before anything is committed (no mask entry stored, matcher state not advanced); `View::refresh`; the JIT trigger now depends on the rule a position belongs to (`jit_rules_`), not on whether the position is in the view's cache | a refresh must not make name positions look like misses and warm every tool |
+| [mod] | `toolgrammar/grammar/cpp.py` | `CppMatcher` repeats `fill` / `accept` / `reset` after building the rule named by `LazyRule` | callers do not see laziness; works from the overlap worker thread too |
+| [mod] | `toolgrammar/grammar/dispatch.py` | `_compile_entries()` hook between the per-tool entries and `_finish()` | the lazy engine assembles a different envelope |
+| [mod] | `toolgrammar/grammar/xgrammar_backend.py` | `jit=True` passes `enable_dynamic_compilation` (XGrammar's own opt-in JIT, from 0.2.9) | second XGrammar baseline, run against a build of upstream main |
+
+Limitation: a tool whose schema uses an unsupported keyword is now reported when it is first
+called, not when the request is compiled.
+
 ### Tests
 | | File | What |
 |---|---|---|
-| [new] | `tests/test_final_eval.py` | engine specs; XGrammar thread option keeps masks; switches keep masks bit-identical to XGrammar; C++ apply and masked argmax equal NumPy (sizes around word boundaries, padding bits set, ties); overlap and every apply mode give the same tokens; tagged-output validation; stream modes; memory accounting; compact tag grammar (Python = C++); integer FOLLOW sets equal a set-based reference; grammar change log; per-tool cache builds the grammar the schema compiler would build and keys on the definition text; prewarm removes string classification from the first request and keeps masks identical |
+| [new] | `tests/test_final_eval.py` | engine specs; XGrammar thread option keeps masks; switches keep masks bit-identical to XGrammar; C++ apply and masked argmax equal NumPy (sizes around word boundaries, padding bits set, ties); overlap and every apply mode give the same tokens; tagged-output validation; stream modes; memory accounting; compact tag grammar (Python = C++); integer FOLLOW sets equal a set-based reference; grammar change log; per-tool cache builds the grammar the schema compiler would build and keys on the definition text; prewarm removes string classification from the first request and keeps masks identical; lazy tools build only the tools that are called, in both whitespace modes, across grammars that share a tool, with accept-only callers, rollback and reset; the C++ parser raises `LazyRule` instead of treating a lazy rule as empty |
 
 ## 12. Other constrained-decoding engines as baselines (2026-11-24)
 
