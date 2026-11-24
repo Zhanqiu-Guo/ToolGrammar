@@ -123,7 +123,8 @@ def run_stream(name, tok, info, tokenizer, stream_args, n_requests, ref=None):
     for tools in request_stream(n, overlap, mode, n_requests, pool, complexity, seed, workload):
         reqs.append(run_request(engine, tok, info, tools, rng, ref))
         st = engine.stats()
-        snaps.append((st.get("store_lookups"), st.get("store_built"), st.get("grammar_cache_hits")))
+        snaps.append((st.get("store_lookups"), st.get("store_built"), st.get("grammar_cache_hits"),
+                      st.get("memory_bytes", st.get("cache_size_bytes"))))
     cold, warm = reqs[0], reqs[1:]
     shared = name.startswith("toolgrammar")      # engines with an engine-wide store
     # store hit rate over warm requests: positions served without classification
@@ -154,6 +155,10 @@ def run_stream(name, tok, info, tokenizer, stream_args, n_requests, ref=None):
            "req_total_ms": [round(r["total_ms"], 3) for r in reqs],
            "req_store_lookups": [s[0] for s in snaps] if shared else None,
            "req_store_built": [s[1] for s in snaps] if shared else None,
+           # self-reported cache size after each request (ours: estimated heap of store and views;
+           # XGrammar: get_cache_size_bytes()); bench_memory.py measures both on one basis
+           "req_memory_bytes": [s[3] for s in snaps],
+           "req_n_tools": [r["n_tools"] for r in reqs],
            "load1": before["load1"], "calib_ms": before["calib_ms"]}
     return row
 

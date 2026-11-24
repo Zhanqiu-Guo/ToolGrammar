@@ -36,6 +36,9 @@ class ReplayStats:
         return {"steps": len(m), "mask_us_mean": float(m.mean()) if len(m) else 0.0,
                 "mask_us_p50": float(np.percentile(m, 50)) if len(m) else 0.0,
                 "mask_us_p99": float(np.percentile(m, 99)) if len(m) else 0.0,
+                "mask_us_max": float(m.max()) if len(m) else 0.0,
+                # percentiles 0, 1, ..., 100 of the per-step mask time (for latency distributions)
+                "mask_us_pcts": [round(float(x), 3) for x in np.percentile(m, range(101))] if len(m) else [],
                 "accept_us_mean": float(np.mean(self.accept_s) * 1e6) if self.accept_s else 0.0,
                 "configs_mean": float(np.mean(self.configs)) if self.configs else float("nan")}
 
