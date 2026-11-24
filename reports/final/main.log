@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.25 (TeX Live 2023/Debian) (preloaded format=pdflatex 2025.10.30)  24 NOV 2026 14:34
+This is pdfTeX, Version 3.141592653-2.6-1.40.25 (TeX Live 2023/Debian) (preloaded format=pdflatex 2025.10.30)  24 NOV 2026 15:06
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -548,9 +548,9 @@ File: mt-cmr.cfg 2013/05/19 v2.2 microtype config. file: Computer Modern Roman
 (RS)
 )
 
-Package hyperref Warning: Ignoring empty anchor on input line 77.
+Package hyperref Warning: Ignoring empty anchor on input line 78.
 
-LaTeX Font Info:    Trying to load font information for T1+pcr on input line 81
+LaTeX Font Info:    Trying to load font information for T1+pcr on input line 82
 .
 (/usr/share/texlive/texmf-dist/tex/latex/psnfss/t1pcr.fd
 File: t1pcr.fd 2001/06/04 font definitions for T1/pcr.
@@ -572,7 +572,7 @@ Underfull \vbox (badness 10000) has occurred while \output is active []
 
 ]
 LaTeX Font Info:    Trying to load font information for TS1+ptm on input line 1
-49.
+48.
 
 (/usr/share/texlive/texmf-dist/tex/latex/psnfss/ts1ptm.fd
 File: ts1ptm.fd 2001/06/04 font definitions for TS1/ptm.
@@ -599,13 +599,10 @@ File: lstmisc.sty 2023/02/27 1.9 (Carsten Heinz)
 File: lstlang1.sty 2023/02/27 1.9 listings language file
 )
 LaTeX Font Info:    Font shape `T1/pcr/m/it' in size <7> not available
-(Font)              Font shape `T1/pcr/m/sl' tried instead on input line 278.
+(Font)              Font shape `T1/pcr/m/sl' tried instead on input line 271.
 
-Underfull \vbox (badness 10000) has occurred while \output is active []
-
- [3]
 ! Undefined control sequence.
-l.298 \verifiedStreamSteps
+l.280 \verifiedStreamSteps
                           {} further steps. A test also verifies that the FO...
 The control sequence at the end of the top line
 of your error message was never \def'ed. If you have
@@ -616,26 +613,33 @@ and I'll forget about whatever was undefined.
 
 Underfull \vbox (badness 10000) has occurred while \output is active []
 
-
+ [3]
 (./gen/tab_mask.tex)
-<figs/mask_latency.pdf, id=108, 491.76662pt x 164.48866pt>
-File: figs/mask_latency.pdf Graphic file (type pdf)
-<use figs/mask_latency.pdf>
-Package pdftex.def Info: figs/mask_latency.pdf  used on input line 369.
-(pdftex.def)             Requested size: 487.8225pt x 163.17307pt.
-
 Underfull \vbox (badness 10000) has occurred while \output is active []
 
- [4]
-<figs/stream_scaling.pdf, id=135, 533.3777pt x 168.42737pt>
+<figs/mask_latency_col.pdf, id=109, 218.0357pt x 131.74182pt>
+File: figs/mask_latency_col.pdf Graphic file (type pdf)
+<use figs/mask_latency_col.pdf>
+Package pdftex.def Info: figs/mask_latency_col.pdf  used on input line 353.
+(pdftex.def)             Requested size: 234.8775pt x 141.9192pt.
+
+Underfull \vbox (badness 5504) has occurred while \output is active []
+
+ [4
+pdfTeX warning (ext4): destination with the same identifier (name{figure.1}) ha
+s been already used, duplicate ignored
+<argument> ...shipout:D \box_use:N \l_shipout_box 
+                                                  \__shipout_drop_firstpage_...
+l.381 
+       <./figs/mask_latency_col.pdf>]
+<figs/stream_scaling.pdf, id=137, 533.3777pt x 149.6767pt>
 File: figs/stream_scaling.pdf Graphic file (type pdf)
 <use figs/stream_scaling.pdf>
-Package pdftex.def Info: figs/stream_scaling.pdf  used on input line 404.
-(pdftex.def)             Requested size: 487.8225pt x 154.04012pt.
-
-(./gen/tab_stream.tex)
+Package pdftex.def Info: figs/stream_scaling.pdf  used on input line 397.
+(pdftex.def)             Requested size: 487.8225pt x 136.89116pt.
+ (./gen/tab_stream.tex)
 ! Undefined control sequence.
-l.436 ...rom \etoenoneMtToks{} to \etoenaiveMtToks
+l.431 ...rom \etoenoneMtToks{} to \etoenaiveMtToks
                                                   {} tokens per second. With...
 The control sequence at the end of the top line
 of your error message was never \def'ed. If you have
@@ -647,6 +651,12 @@ and I'll forget about whatever was undefined.
 Underfull \vbox (badness 10000) has occurred while \output is active []
 
 
+(./gen/tab_e2e.tex)
+Overfull \hbox (1.27586pt too wide) in paragraph at lines 456--465
+ [][] 
+ []
+
+
 Underfull \vbox (badness 10000) has occurred while \output is active []
 
  [5
@@ -654,27 +664,23 @@ pdfTeX warning (ext4): destination with the same identifier (name{table.1}) has
  been already used, duplicate ignored
 <argument> ...shipout:D \box_use:N \l_shipout_box 
                                                   \__shipout_drop_firstpage_...
-l.451 
+l.478 
       
-pdfTeX warning (ext4): destination with the same identifier (name{figure.1}) ha
-s been already used, duplicate ignored
+pdfTeX warning (ext4): destination with the same identifier (name{table.2}) has
+ been already used, duplicate ignored
 <argument> ...shipout:D \box_use:N \l_shipout_box 
                                                   \__shipout_drop_firstpage_...
-l.451 
-       <./figs/mask_latency.pdf>] (./gen/tab_e2e.tex)
-Overfull \hbox (1.27586pt too wide) in paragraph at lines 460--469
- [][] 
- []
+l.478 
+      ]
+Underfull \vbox (badness 7667) has occurred while \output is active []
 
-
-Underfull \vbox (badness 10000) has occurred while \output is active []
-
-<figs/compile_breakdown.pdf, id=155, 489.67117pt x 142.9522pt>
+<figs/compile_breakdown.pdf, id=148, 489.67117pt x 129.9436pt>
 File: figs/compile_breakdown.pdf Graphic file (type pdf)
 <use figs/compile_breakdown.pdf>
-Package pdftex.def Info: figs/compile_breakdown.pdf  used on input line 496.
-(pdftex.def)             Requested size: 487.8225pt x 142.41522pt.
+Package pdftex.def Info: figs/compile_breakdown.pdf  used on input line 492.
+(pdftex.def)             Requested size: 487.8225pt x 129.45549pt.
 
+(./gen/tab_ablation.tex)
 Underfull \vbox (badness 10000) has occurred while \output is active []
 
  [6
@@ -682,52 +688,44 @@ pdfTeX warning (ext4): destination with the same identifier (name{figure.2}) ha
 s been already used, duplicate ignored
 <argument> ...shipout:D \box_use:N \l_shipout_box 
                                                   \__shipout_drop_firstpage_...
-l.516 
-      
-pdfTeX warning (ext4): destination with the same identifier (name{table.2}) has
- been already used, duplicate ignored
-<argument> ...shipout:D \box_use:N \l_shipout_box 
-                                                  \__shipout_drop_firstpage_...
-l.516 
+l.542 
       
 pdfTeX warning (ext4): destination with the same identifier (name{table.3}) has
  been already used, duplicate ignored
 <argument> ...shipout:D \box_use:N \l_shipout_box 
                                                   \__shipout_drop_firstpage_...
-l.516 
-       <./figs/stream_scaling.pdf>] (./gen/tab_ablation.tex)
-Underfull \vbox (badness 10000) has occurred while \output is active []
-
-<figs/xgr_threads.pdf, id=186, 228.81071pt x 123.6048pt>
+l.542 
+       <./figs/stream_scaling.pdf>]
+<figs/xgr_threads.pdf, id=182, 226.98874pt x 126.3301pt>
 File: figs/xgr_threads.pdf Graphic file (type pdf)
 <use figs/xgr_threads.pdf>
-Package pdftex.def Info: figs/xgr_threads.pdf  used on input line 548.
-(pdftex.def)             Requested size: 234.8775pt x 126.88809pt.
+Package pdftex.def Info: figs/xgr_threads.pdf  used on input line 546.
+(pdftex.def)             Requested size: 234.8775pt x 130.72093pt.
 
-Underfull \vbox (badness 10000) has occurred while \output is active []
+Underfull \vbox (badness 2478) has occurred while \output is active []
 
- [7
+
+(./gen/tab_memory.tex) [7
 pdfTeX warning (ext4): destination with the same identifier (name{figure.3}) ha
 s been already used, duplicate ignored
 <argument> ...shipout:D \box_use:N \l_shipout_box 
                                                   \__shipout_drop_firstpage_...
-l.566 
+l.594 
       
 pdfTeX warning (ext4): destination with the same identifier (name{table.4}) has
  been already used, duplicate ignored
 <argument> ...shipout:D \box_use:N \l_shipout_box 
                                                   \__shipout_drop_firstpage_...
-l.566 
+l.594 
       
 pdfTeX warning (ext4): destination with the same identifier (name{figure.4}) ha
 s been already used, duplicate ignored
 <argument> ...shipout:D \box_use:N \l_shipout_box 
                                                   \__shipout_drop_firstpage_...
-l.566 
+l.594 
        <./figs/compile_breakdown.pdf> <./figs/xgr_threads.pdf>]
-(./gen/tab_memory.tex)
 ! Undefined control sequence.
-l.602 ...profile shows why. A step issues \stepOps
+l.600 ...profile shows why. A step issues \stepOps
                                                   {} CUDA operations,
 The control sequence at the end of the top line
 of your error message was never \def'ed. If you have
@@ -739,6 +737,18 @@ and I'll forget about whatever was undefined.
 Underfull \vbox (badness 10000) has occurred while \output is active []
 
 
+Underfull \hbox (badness 10000) in paragraph at lines 646--654
+\T1/ptm/m/n/10 (+20) the pro-file and the compile-time op-ti-miza-tions
+ []
+
+
+Underfull \hbox (badness 1057) in paragraph at lines 646--654
+\T1/ptm/m/n/10 (+20) (\T1/pcr/m/n/10 dispatch.py\T1/ptm/m/n/10 (+20) , \T1/pcr/
+m/n/10 ir.py\T1/ptm/m/n/10 (+20) , \T1/pcr/m/n/10 core.cpp\T1/ptm/m/n/10 (+20) 
+), the lazy tool
+ []
+
+(./main.bbl
 Underfull \vbox (badness 10000) has occurred while \output is active []
 
  [8
@@ -746,106 +756,8 @@ pdfTeX warning (ext4): destination with the same identifier (name{table.5}) has
  been already used, duplicate ignored
 <argument> ...shipout:D \box_use:N \l_shipout_box 
                                                   \__shipout_drop_firstpage_...
-l.641 
-      ]
-Underfull \hbox (badness 2809) in paragraph at lines 644--650
-[]\T1/ptm/m/n/10 (+20) Zhanqiu Guo built the first ver-sion of the sys-tem.
- []
-
-
-Underfull \hbox (badness 4291) in paragraph at lines 644--650
-\T1/ptm/m/n/10 (+20) This in-cludes the Min-i-Torch GPT-2 back-bone and
- []
-
-
-Underfull \hbox (badness 5939) in paragraph at lines 644--650
-\T1/ptm/m/n/10 (+20) its in-fer-ence op-ti-miza-tions (\T1/pcr/m/n/10 toolgramm
-ar/model\T1/ptm/m/n/10 (+20) ,
- []
-
-
-Underfull \hbox (badness 10000) in paragraph at lines 644--650
-\T1/pcr/m/n/10 src/includes/device_pool.h\T1/ptm/m/n/10 (+20) ,
- []
-
-
-Underfull \hbox (badness 5548) in paragraph at lines 644--650
-\T1/pcr/m/n/10 minitorch/cuda_kernel_ops.py\T1/ptm/m/n/10 (+20) ), the schema
- []
-
-
-Underfull \hbox (badness 1436) in paragraph at lines 644--650
-\T1/ptm/m/n/10 (+20) com-piler, parser and naive matcher of Stage 1, the
- []
-
-
-Underfull \hbox (badness 6157) in paragraph at lines 644--650
-\T1/ptm/m/n/10 (+20) (\T1/pcr/m/n/10 toolgrammar/csrc/core.cpp\T1/ptm/m/n/10 (+
-20) ), the bench-mark
- []
-
-
-Underfull \hbox (badness 10000) in paragraph at lines 651--661
-[]\T1/ptm/m/n/10 (+20) Boyao Wang re-viewed the code and the mid-
- []
-
-
-Underfull \hbox (badness 10000) in paragraph at lines 651--661
-\T1/ptm/m/n/10 (+20) term re-port and fixed four de-fects with re-gres-
- []
-
-
-Underfull \hbox (badness 10000) in paragraph at lines 651--661
-\T1/ptm/m/n/10 (+20) sion tests (\T1/pcr/m/n/10 vocab_trie.py\T1/ptm/m/n/10 (+2
-0) , \T1/pcr/m/n/10 json_schema.py\T1/ptm/m/n/10 (+20) ,
- []
-
-
-Underfull \hbox (badness 1558) in paragraph at lines 651--661
-\T1/pcr/m/n/10 fast_ops.py\T1/ptm/m/n/10 (+20) , \T1/pcr/m/n/10 nn.py\T1/ptm/m/
-n/10 (+20) ). He car-ried out the fi-nal
- []
-
-
-Underfull \hbox (badness 1253) in paragraph at lines 651--661
-\T1/ptm/m/n/10 (+20) phase. This in-cludes the like-for-like base-lines and
- []
-
-
-Underfull \hbox (badness 5832) in paragraph at lines 651--661
-\T1/ptm/m/n/10 (+20) the mem-ory ac-count-ing (\T1/pcr/m/n/10 xgrammar_backend.
-py\T1/ptm/m/n/10 (+20) ,
- []
-
-
-Underfull \hbox (badness 10000) in paragraph at lines 651--661
-\T1/pcr/m/n/10 scripts/bench_memory.py\T1/ptm/m/n/10 (+20) ), the C++ mask
- []
-
-
-Underfull \hbox (badness 10000) in paragraph at lines 651--661
-\T1/ptm/m/n/10 (+20) ap-pli-ca-tion and the over-lap in the de-code loop
- []
-
-
-Underfull \hbox (badness 10000) in paragraph at lines 651--661
-\T1/ptm/m/n/10 (+20) (\T1/pcr/m/n/10 decoding/generate.py\T1/ptm/m/n/10 (+20) )
-, the pro-file and the
- []
-
-
-Underfull \hbox (badness 2460) in paragraph at lines 651--661
-\T1/ptm/m/n/10 (+20) compile-time op-ti-miza-tions (\T1/pcr/m/n/10 dispatch.py\
-T1/ptm/m/n/10 (+20) , \T1/pcr/m/n/10 ir.py\T1/ptm/m/n/10 (+20) ,
- []
-
-
-Underfull \hbox (badness 1509) in paragraph at lines 651--661
-\T1/pcr/m/n/10 core.cpp\T1/ptm/m/n/10 (+20) ), the lazy tool gram-mars and the 
-string
- []
-
-(./main.bbl
+l.15 
+     ]
 Underfull \hbox (badness 4001) in paragraph at lines 29--33
 \T1/ptm/m/n/10 (+20) puts.  [][]$\T1/pcr/m/n/10 https : / / github . com / guid
 ance-[]ai /
@@ -856,7 +768,9 @@ Underfull \hbox (badness 1275) in paragraph at lines 67--71
 []\T1/ptm/m/n/10 (+20) Willard, B. T. and Louf, R.  Ef-fi-cient guided gen-
  []
 
-) [9] (./main.aux)
+) [9
+
+] (./main.aux)
  ***********
 LaTeX2e <2023-11-01> patch level 1
 L3 programming layer <2024-01-22>
@@ -865,13 +779,13 @@ Package rerunfilecheck Info: File `main.out' has not changed.
 (rerunfilecheck)             Checksum: D41D8CD98F00B204E9800998ECF8427E;0.
  ) 
 Here is how much of TeX's memory you used:
- 16396 strings out of 475589
- 249326 string characters out of 5782859
- 2216975 words of memory out of 5000000
- 37905 multiletter control sequences out of 15000+600000
- 629855 words of font info for 278 fonts, out of 8000000 for 9000
+ 16398 strings out of 475589
+ 249265 string characters out of 5782859
+ 2205975 words of memory out of 5000000
+ 37883 multiletter control sequences out of 15000+600000
+ 631430 words of font info for 300 fonts, out of 8000000 for 9000
  309 hyphenation exceptions out of 8191
- 75i,11n,79p,1001b,2166s stack positions out of 10000i,1000n,20000p,200000b,200000s
+ 75i,11n,79p,1001b,1355s stack positions out of 10000i,1000n,20000p,200000b,200000s
 </usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmmi10.pfb></us
 r/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmmi7.pfb></usr/share
 /texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmr10.pfb></usr/share/texliv
@@ -882,10 +796,10 @@ rier/ucrro8a.pfb></usr/share/texlive/texmf-dist/fonts/type1/urw/times/utmb8a.pf
 b></usr/share/texlive/texmf-dist/fonts/type1/urw/times/utmr8a.pfb></usr/share/t
 exlive/texmf-dist/fonts/type1/urw/times/utmr8a.pfb></usr/share/texlive/texmf-di
 st/fonts/type1/urw/times/utmri8a.pfb>
-Output written on main.pdf (9 pages, 253646 bytes).
+Output written on main.pdf (9 pages, 263939 bytes).
 PDF statistics:
- 328 PDF objects out of 1000 (max. 8388607)
- 254 compressed objects within 3 object streams
- 101 named destinations out of 1000 (max. 500000)
+ 320 PDF objects out of 1000 (max. 8388607)
+ 246 compressed objects within 3 object streams
+ 93 named destinations out of 1000 (max. 500000)
  70165 words of extra memory for PDF output out of 74296 (max. 10000000)
 

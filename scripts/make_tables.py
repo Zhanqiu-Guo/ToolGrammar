@@ -166,6 +166,13 @@ def table_stream(run, num, n=32):
         num.add(f"cold{nname}Tg", cold_tg)
         num.add(f"cold{nname}Xgr", cold_xg)
         num.add(f"ratioCold{nname}Xgr", cold_xg / cold_tg, 1 if cold_xg / cold_tg < 10 else 0)
+    # the BFCL stream by phase: its first 100 requests, and the median of the rest
+    for eng, ename in (("toolgrammar_cpp", "Tg"), (NOLAZY, "Nolazy"), (XG1, "Xgr"), ("llguidance", "Llg")):
+        series = [np.asarray(r["req_total_ms"]) for r in sel(bfcl, engine=eng) if r.get("req_total_ms")]
+        if series and min(len(x) for x in series) > 300:
+            num.add(f"bfclEarly{ename}", float(np.mean([x[:100].mean() for x in series])))
+            num.add(f"bfclLate{ename}", float(np.mean([np.median(x[300:]) for x in series])))
+            num.add(f"bfclLateMean{ename}", float(np.mean([x[300:].mean() for x in series])))
     if bfcl:
         tg = stats(sel(bfcl, engine="toolgrammar_cpp"), "warm_total_ms")[0]
         xg = min(stats(sel(bfcl, engine=v), "warm_total_ms")[0] for v in (XG1, "xgrammar@max_threads=2"))

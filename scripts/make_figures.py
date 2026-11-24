@@ -85,15 +85,25 @@ def log_ticks(ax, axis, values):
 
 
 # ------------------------------------------------------------------ request streams vs. number of tools
-def fig_stream_scaling(run, out, metric="warm_total_ms"):
+def bfcl_window_median(rows, eng, window):
+    """Median over a sliding window of requests, then the mean over the shuffled orders."""
+    runs = [np.asarray(r["req_total_ms"]) for r in rows if r["engine"] == eng]
+    if not runs:
+        return None
+    n = min(len(x) for x in runs)
+    return np.mean([[np.median(x[max(0, i - window + 1):i + 1]) for i in range(n)] for x in runs], axis=0)
+
+
+def fig_stream_scaling(run, out, metric="warm_total_ms", window=50):
     rows = [r for r in load(run, "stream_main.jsonl") if r["tokenizer"] == "gpt2"]
     if not rows:
         return
     agg = mean_by(rows, ("mode", "engine", "n_tools"), metric)
     ns = sorted({k[2] for k in agg})
     series = ["cached_cpp", "xgrammar", "llguidance", "toolgrammar_cpp@lazy_tools=false", "toolgrammar_cpp"]
-    fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.25), sharey=True)
-    titles = {"static": "Static tool set", "dynamic": "Dynamic: tools recur", "disjoint": "Disjoint: every tool is new"}
+    bfcl = [r for r in load(run, "stream_bfcl.jsonl") if r["tokenizer"] == "gpt2" and r["mode"] == "native"]
+    fig, axes = plt.subplots(1, 4 if bfcl else 3, figsize=(7.0, 1.95), sharey=True)
+    titles = {"static": "Static tool set", "dynamic": "Dynamic tool sets", "disjoint": "Disjoint tool sets"}
     for ax, mode in zip(axes, ("static", "dynamic", "disjoint")):
         for eng in series:
             label, color, marker, ls = STYLE[eng]
@@ -108,6 +118,16 @@ def fig_stream_scaling(run, out, metric="warm_total_ms"):
         ax.set_xlabel("Tools per request")
         log_ticks(ax, "x", ns)
         ax.set_yscale("log")
+    if bfcl:                            # the long stream of real tool sets, on the same time axis
+        ax = axes[3]
+        for eng in series:
+            med = bfcl_window_median(bfcl, "xgrammar@max_threads=1" if eng == "xgrammar" else eng, window)
+            if med is None:
+                continue
+            _, color, _, ls = STYLE[eng]
+            ax.plot(np.arange(1, len(med) + 1), med, color=color, linestyle=ls)
+        ax.set_title("BFCL stream", loc="left")
+        ax.set_xlabel("Request number")
     axes[0].set_ylabel("Grammar time per request (ms)")
     axes[0].yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
     handles, labels = axes[0].get_legend_handles_labels()
@@ -149,14 +169,14 @@ def fig_mask_latency(run, out, tools="bfcl:multiple:32"):
     save(fig, out, "mask_latency")
 
 
-def fig_mask_latency_poster(run, out, tools="bfcl:multiple:32", tk="gpt2"):
-    """One-panel version of the latency distribution for a poster column."""
+def fig_mask_latency_poster(run, out, tools="bfcl:multiple:32", tk="gpt2", name="mask_latency_poster", figsize=(3.6, 2.5)):
+    """One-panel version of the latency distribution, for a poster column or a report column."""
     rows = [r for r in load(run, "mask_json.jsonl") + load(run, "mask_external.jsonl")
             if r.get("tools") == tools and r.get("mask_us_pcts") and r.get("status", "ok") == "ok" and r["tokenizer"] == tk]
     if not rows:
         return
     series = ["outlines", "llguidance", "xgrammar@max_threads=1", "toolgrammar_cpp_eager", "toolgrammar_cpp"]
-    fig, ax = plt.subplots(figsize=(3.6, 2.5))
+    fig, ax = plt.subplots(figsize=figsize)
     pct = np.arange(101)
     for eng in series:
         curves = [r["mask_us_pcts"] for r in rows if r["engine"] == eng]
@@ -171,7 +191,7 @@ def fig_mask_latency_poster(run, out, tools="bfcl:multiple:32", tk="gpt2"):
     ax.set_yticks([1, 25, 50, 75, 99])
     handles, labels = ax.get_legend_handles_labels()
     ax.legend(handles[::-1], labels[::-1], loc="lower right")
-    save(fig, out, "mask_latency_poster")
+    save(fig, out, name)
 
 
 # ------------------------------------------------------------------ where compile time goes, before / after
@@ -191,7 +211,7 @@ def fig_compile_breakdown(run, out, n_tools=32):
                ("+ lazy tool grammars", after, "toolgrammar_cpp")]
     scenarios = [("Cold request", "static", "cold"), ("Warm, tools recur", "dynamic", "warm"),
                  ("Warm, every tool new", "disjoint", "warm")]
-    fig, axes = plt.subplots(1, 3, figsize=(7.0, 1.75), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(7.0, 1.6), sharey=True)
     for ax, (title, mode, part) in zip(axes, scenarios):
         for y, (label, rows, eng) in enumerate(configs[::-1]):
             sel = [r[part] for r in rows if r["engine"] == eng and r["mode"] == mode and part in r]
@@ -242,21 +262,19 @@ def fig_xgr_threads(run, out):
     if not os.path.exists(path):
         return
     data = parse_ab(path)
-    fig, axes = plt.subplots(1, 2, figsize=(3.35, 1.9), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(3.35, 1.7), sharey=True)
     for ax, col, title in zip(axes, (0, 1), ("Cold compile", "Warm compile")):
-        for build, label, color, marker in (("base", "upstream main", ORANGE, "D"), ("fix", "with our patch", BLUE, "o")):
+        for build, label, color, marker in (("base", "XGrammar main", ORANGE, "D"), ("fix", "with our patch", BLUE, "o")):
             ts = sorted(data.get(build, {}))
-            ys = [data[build][t][col] for t in ts]
-            ax.plot(ts, ys, color=color, marker=marker, markeredgecolor="white", markeredgewidth=0.5)
-            if ts:
-                ax.annotate(label, (ts[-1], ys[-1]), xytext=(-3, 6 if build == "base" else -9), textcoords="offset points",
-                            ha="right", color=INK, fontsize=6.6)
+            ax.plot(ts, [data[build][t][col] for t in ts], color=color, marker=marker, markeredgecolor="white",
+                    markeredgewidth=0.5, label=label)
         ax.set_title(title, loc="left")
-        ax.set_xlabel("max_threads")
+        ax.set_xlabel("Compile threads")
         log_ticks(ax, "x", [1, 2, 4, 8, 16])
-        ax.set_yscale("log")
-        ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+        log_ticks(ax, "y", [10, 20, 50, 100])
     axes[0].set_ylabel("Compile time (ms)")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.1), handlelength=2.4)
     fig.tight_layout(w_pad=0.5)
     save(fig, out, "xgr_threads")
 
@@ -268,38 +286,39 @@ def fig_e2e_step(run, out):
                 and r["grammar"] == "dispatched"] for m, _ in panels}
     if not any(data.values()):
         return
-    bars = [("XGrammar\nNumPy apply", "xgrammar@max_threads=1", "numpy", False),
-            ("ToolGrammar\nNumPy apply", "toolgrammar_cpp", "numpy", False),
-            ("ToolGrammar\nC++ apply", "toolgrammar_cpp", "cpp", False),
-            ("ToolGrammar\nmasked argmax", "toolgrammar_cpp", "argmax", False),
-            ("ToolGrammar\nargmax + overlap", "toolgrammar_cpp", "argmax", True)]
+    bars = [("XGrammar, NumPy apply", "xgrammar@max_threads=1", "numpy", False),
+            ("ToolGrammar, NumPy apply", "toolgrammar_cpp", "numpy", False),
+            ("ToolGrammar, C++ apply", "toolgrammar_cpp", "cpp", False),
+            ("ToolGrammar, masked argmax", "toolgrammar_cpp", "argmax", False),
+            ("ToolGrammar, argmax and overlap", "toolgrammar_cpp", "argmax", True)]
     parts = [("fill", "Mask fill", BLUE), ("apply_ms", "Mask application", ORANGE), ("accept_ms", "Accept token", AQUA)]
-    fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.0), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 1.75), sharey=True)
     for ax, (model, title) in zip(axes, panels):
         rows = data[model]
         fwd = [r["forward_ms"] for r in rows if r["engine"] == "none"]
-        for x, (label, eng, apply, overlap) in enumerate(bars):
+        for y, (label, eng, apply, overlap) in enumerate(bars[::-1]):
             sel = [r for r in rows if r["engine"] == eng and r["apply"] == apply and r["overlap"] == overlap]
             if not sel:
                 continue
-            bottom = 0.0
+            left = 0.0
             for key, name, color in parts:
                 k = ("fill_wait_ms" if overlap else "fill_ms") if key == "fill" else key
                 v = float(np.mean([r[k] for r in sel])) * 1e3
-                ax.bar(x, v, bottom=bottom, width=0.62, color=color, edgecolor="white", linewidth=0.8,
-                       label=name if x == 0 else None)
-                bottom += v
-            ax.text(x, bottom, f"{bottom:.0f}", ha="center", va="bottom", color=INK, fontsize=6.8)
+                ax.barh(y, v, left=left, height=0.62, color=color, edgecolor="white", linewidth=0.8,
+                        label=name if y == len(bars) - 1 else None)
+                left += v
+            ax.text(left, y, f" {left:.0f}", ha="left", va="center", color=INK, fontsize=6.8)
         step = f", forward pass {np.mean(fwd):.1f} ms per step" if fwd else ""
         ax.set_title(title + step, loc="left")
-        ax.set_xticks(range(len(bars)))
-        ax.set_xticklabels([b[0] for b in bars], fontsize=6.3)
-        ax.grid(axis="x", visible=False)
-    axes[0].set_ylabel("Grammar time per step (µs)")
+        ax.set_yticks(range(len(bars)))
+        ax.set_yticklabels([b[0] for b in bars[::-1]])
+        ax.set_xlabel("Grammar time per decoding step (µs)")
+        ax.grid(axis="y", visible=False)
+        ax.set_xlim(0, ax.get_xlim()[1] * 1.08)
     handles, labels = axes[0].get_legend_handles_labels()
     if not handles:
         handles, labels = axes[1].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.1), handlelength=1.2)
+    fig.legend(handles, labels, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.12), handlelength=1.2)
     fig.tight_layout(w_pad=0.6)
     save(fig, out, "e2e_step")
 
@@ -310,16 +329,13 @@ def fig_bfcl_stream(run, out, window=50):
     if not rows:
         return
     series = ["xgrammar@max_threads=1", "llguidance", "toolgrammar_cpp@lazy_tools=false", "toolgrammar_cpp"]
-    fig, ax = plt.subplots(figsize=(3.35, 2.0))
+    fig, ax = plt.subplots(figsize=(3.35, 1.75))
     for eng in series:
-        runs = [np.asarray(r["req_total_ms"]) for r in rows if r["engine"] == eng]
-        if not runs:
+        med = bfcl_window_median(rows, eng, window)
+        if med is None:
             continue
-        n = min(len(x) for x in runs)
-        # median over a sliding window of requests, then mean over the shuffled orders
-        med = np.mean([[np.median(x[max(0, i - window + 1):i + 1]) for i in range(n)] for x in runs], axis=0)
         label, color, _, ls = STYLE["xgrammar" if eng.startswith("xgrammar") else eng]
-        ax.plot(np.arange(1, n + 1), med, color=color, linestyle=ls, label=label)
+        ax.plot(np.arange(1, len(med) + 1), med, color=color, linestyle=ls, label=label)
     ax.set_yscale("log")
     ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
     ax.set_xlabel("Request number in the BFCL stream")
@@ -338,6 +354,7 @@ def main():
     for fig in (fig_stream_scaling, fig_mask_latency, fig_mask_latency_poster, fig_compile_breakdown, fig_xgr_threads,
                 fig_e2e_step, fig_bfcl_stream):
         fig(args.run, out)
+    fig_mask_latency_poster(args.run, out, name="mask_latency_col", figsize=(3.35, 1.8))
 
 
 if __name__ == "__main__":
