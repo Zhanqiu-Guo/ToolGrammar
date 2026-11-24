@@ -70,8 +70,8 @@ With 32 tools per request and tool sets that change between requests, \sys{} spe
 \scaleDynamicThirtyTwoXgr\ms{} for XGrammar 0.2.8 at its best thread setting and
 \scaleDynamicThirtyTwoLlg\ms{} for llguidance. On a stream of \bfclRequests{} real requests
 from BFCL the gain over XGrammar is \ratioBfclXgr\x{}. In the decode loop the grammar costs
-\etoetgoverlapHfShare\% of a step of a PyTorch GPT-2 and \etoetgMtShare\% of a step of our
-MiniTorch GPT-2.
+\etoetgoverlapHfShare\% of a step of a PyTorch GPT-2 and \etoetgoverlapMtShare\% of a step
+of our MiniTorch GPT-2.
 \end{abstract}
 ]
 
@@ -90,8 +90,7 @@ The mask is a systems problem for two reasons. First, it sits on the critical pa
 decoding step. A naive engine runs every token of the vocabulary through the parser, which
 takes \naiveGMeanMs\ms{} per step for the 50K tokens of GPT-2 in our implementation, more
 than a forward pass of the model. Second, the grammar is not static. An agent framework sends
-its tool list with every request, the list changes as tools are added or selected, and
-deployments expose dozens to hundreds of tools. An engine that compiles one grammar per request
+its tool list with every request, and the list changes as tools are added or selected. An engine that compiles one grammar per request
 repeats almost all of its work, and an engine that precomputes masks for every tool pays for
 tools that the call never uses.
 
@@ -424,7 +423,7 @@ Engine & cold & static & dyn. & disj. & dyn. & stream \\
 \subsection{End-to-End Decoding}
 Table~\ref{tab:e2e} answers RQ4 with two backbones. A decode step of the MiniTorch GPT-2 takes
 \etoenoneMtForward\ms{} on the RTX 5080, and one of the PyTorch model \etoenoneHfForward\ms.
-We use the PyTorch backbone to see the grammar next to a fast model. Without a constraint no
+Without a constraint no
 output is a valid call and every request runs to the token limit. With a constraint
 \etoetgHfValid{} of 8 requests end in a valid call, for every engine, and the remaining request
 reaches the token limit. The naive engine cuts the throughput of the
