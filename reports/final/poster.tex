@@ -59,17 +59,17 @@
 \usetitlestyle{plaintitle}
 \useblockstyle{plain}
 
-\lstset{basicstyle=\ttfamily\small, columns=fullflexible, keepspaces=true, showstringspaces=false, upquote=true,
+\lstset{basicstyle=\ttfamily\small\color{ink}, columns=fullflexible, keepspaces=true, showstringspaces=false, upquote=true,
   frame=single, framerule=0.6pt, rulecolor=\color{rule}, xleftmargin=3mm, xrightmargin=3mm, aboveskip=4mm, belowskip=2mm}
 
 % a headline number with its meaning
 \newcommand{\stat}[2]{\begin{minipage}[t]{0.31\linewidth}\raggedright
   {\fontsize{70}{74}\selectfont\bfseries\color{tgblue}#1}\\[2mm]{\normalsize\color{muted}#2}\end{minipage}}
 
-\title{\parbox{0.92\linewidth}{\raggedright \sys{}: Efficient Grammar-Constrained Decoding for Schema-Valid Tool Calling in MiniTorch}}
+\title{\sys{}: Efficient Grammar-Constrained Decoding for Schema-Valid Tool Calling in MiniTorch}
 \author{Boyao Wang \quad Zhanqiu Guo}
-\institute{Machine Learning Department, Carnegie Mellon University \quad\textbar\quad 11-868 Large Language Model Systems, Fall 2026}
-\titlegraphic{}
+\institute{Machine Learning Department, Carnegie Mellon University \quad \textbullet \quad 11-868 Large Language Model Systems, Fall 2026}
+
 
 \begin{document}
 \maketitle[titletextscale=0.9]
@@ -79,7 +79,7 @@
 \column{0.27}
 \block{Tool Calls Need a Grammar, and the Grammar Has a Cost}{
 An agent acts through tool calls such as
-\texttt{\{"name": "get\_weather", "arguments": \{...\}\}}. Each call must follow the JSON Schema of
+\texttt{\{\textquotedbl name\textquotedbl: \textquotedbl get\_weather\textquotedbl, \textquotedbl arguments\textquotedbl: \{...\}\}}. Each call must follow the JSON Schema of
 its tool. Grammar-constrained decoding guarantees this. At every step an engine masks the tokens
 that would break the grammar.
 
@@ -109,13 +109,18 @@ C++ core.
 
 \block{Lazy Tool Grammars}{
 A call names one tool, so a request gets this grammar, in which \texttt{args\_k} has no body yet.
-\begin{lstlisting}
-root     ::= head choice
-head     ::= "{\"name\": "
-choice   ::= branch_1 | ... | branch_n
-branch_k ::= "\"<name_k>\"" tail_k
-tail_k   ::= ", \"arguments\": " args_k "}"
-\end{lstlisting}
+
+\medskip
+{\ttfamily\normalsize\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{\quad}l@{\ }l@{}}
+root & ::= head choice \\
+head & ::= '\{\textquotedbl name\textquotedbl: ' \\
+choice & ::= branch\_1 | ... | branch\_n \\
+branch\_k & ::= '\textquotedbl <name\_k>\textquotedbl ' tail\_k \\
+tail\_k & ::= ', \textquotedbl arguments\textquotedbl: ' args\_k '\}' \\
+\end{tabular}}
+
+\medskip
 When the parser first needs \texttt{args\_k}, the C++ core raises an exception before it commits
 anything. The Python layer compiles that tool and repeats the step. The cost of a request follows
 the tools that are \emph{called}, not the tools that are \emph{offered}.
@@ -153,30 +158,30 @@ called.
 %% ------------------------------------------------------------------------------------ column 3
 \column{0.27}
 \block{Masks Stay Cheap}{
-\includegraphics[width=\linewidth]{figs/mask_latency_poster.pdf}
+\centering\includegraphics[width=0.84\linewidth]{figs/mask_latency_poster.pdf}\par\raggedright
 
 \smallskip
-A cached mask takes about a microsecond. The slow steps of \sys{} are the ones that build the
-argument grammar of a tool. In a decode loop they run in parallel with the forward pass.
-With the PyTorch GPT-2 the grammar costs \etoetgoverlapHfShare\% of a step.
+A cached mask takes about a microsecond. The slow steps of \sys{} build the argument grammar of
+a tool, and in a decode loop they run in parallel with the forward pass. With the PyTorch GPT-2
+the grammar costs \etoetgoverlapHfShare\% of a step.
 }
 
 \block{A Defect Found in XGrammar}{
-\includegraphics[width=0.9\linewidth]{figs/xgr_threads.pdf}
+\centering\includegraphics[width=0.8\linewidth]{figs/xgr_threads.pdf}\par\raggedright
 
 \smallskip
-With its default of 8 compile threads, XGrammar was slower than with one thread on warm caches.
-Its compiler wakes a worker thread for every parser state. We wrote a patch that wakes each
-worker once and prepared it for the upstream project.
+With its default of 8 compile threads, XGrammar was slower than with one thread on warm caches,
+because its compiler wakes a worker thread for every parser state. Our patch wakes each worker
+once. We prepared it for the upstream project.
 }
 
 \block{What We Learned}{
 \begin{itemize}
 \item The cost of constrained tool calling is the grammar work of a request, not the mask.
-\item That work was bookkeeping. The schema compiler, the FOLLOW sets and the wake-up of threads
-  cost more than the classification they served.
-\item Lazy grammars lose on small static tool sets, and our memory is close to that of XGrammar,
-  not below it.
+\item That work was bookkeeping. The schema compiler, the FOLLOW sets and thread wake-ups cost
+  more than the classification they served.
+\item Lazy grammars lose on small static tool sets, and on real BFCL requests our memory is
+  close to that of XGrammar.
 \end{itemize}
 }
 \end{columns}
