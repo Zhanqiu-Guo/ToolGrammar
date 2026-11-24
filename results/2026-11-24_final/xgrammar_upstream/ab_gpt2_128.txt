@@ -1,0 +1,15 @@
+=== base
+xgrammar 0.2.10.dev4+g3fe39321a, tokenizer gpt2 (vocab 50257), 128 tools per request from a pool of 256, 16 logical CPUs
+max_threads |              cold (ms) |              warm (ms)
+          1 |   207.9 [ 196.3, 212.6] |   154.8 [ 139.3, 181.1]
+          8 |    65.3 [  62.1, 269.9] |   270.1 [ 116.7, 290.9]
+         16 |   423.8 [ 420.1, 430.2] |   426.9 [ 242.1, 432.1]
+mask digest 3e4d2a7e97e66b2aaa116e73b793ce93bc2efcf2c9a7a85e8e09167b7f7acc88
+=== fix
+xgrammar 0.2.10.dev4+g3fe39321a.d20261124, tokenizer gpt2 (vocab 50257), 128 tools per request from a pool of 256, 16 logical CPUs
+max_threads |              cold (ms) |              warm (ms)
+          1 |   206.1 [ 200.5, 222.2] |   157.8 [ 144.8, 181.1]
+          8 |    62.6 [  61.3,  64.5] |    61.4 [  57.7,  78.9]
+         16 |    60.9 [  58.7,  73.3] |    63.9 [  60.0,  72.9]
+mask digest 3e4d2a7e97e66b2aaa116e73b793ce93bc2efcf2c9a7a85e8e09167b7f7acc88
+mask digests identical

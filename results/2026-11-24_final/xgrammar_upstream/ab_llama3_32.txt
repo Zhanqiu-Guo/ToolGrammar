@@ -1,0 +1,17 @@
+=== base
+xgrammar 0.2.10.dev4+g3fe39321a, tokenizer NousResearch/Meta-Llama-3-8B-Instruct (vocab 128256), 32 tools per request from a pool of 64, 16 logical CPUs
+max_threads |              cold (ms) |              warm (ms)
+          1 |    51.0 [  44.6,  56.5] |    20.6 [  16.8,  34.2]
+          4 |    21.1 [  19.0,  25.7] |    45.1 [  19.4, 141.0]
+          8 |    16.8 [  15.3, 119.4] |   114.7 [  21.1, 128.2]
+         16 |   107.3 [  95.5, 115.3] |   104.4 [  93.1, 115.2]
+mask digest 886ab82b6d489752ddd0e04f311ada64fddb63eb962ff68112da63076f071eb2
+=== fix
+xgrammar 0.2.10.dev4+g3fe39321a.d20261124, tokenizer NousResearch/Meta-Llama-3-8B-Instruct (vocab 128256), 32 tools per request from a pool of 64, 16 logical CPUs
+max_threads |              cold (ms) |              warm (ms)
+          1 |    49.1 [  45.1,  53.6] |    19.7 [  15.6,  31.3]
+          4 |    21.0 [  19.2,  23.3] |    15.4 [  13.2,  17.3]
+          8 |    16.6 [  15.1,  18.0] |    15.3 [  13.1,  18.8]
+         16 |    16.0 [  14.4,  17.9] |    17.3 [  15.1,  21.7]
+mask digest 886ab82b6d489752ddd0e04f311ada64fddb63eb962ff68112da63076f071eb2
+mask digests identical

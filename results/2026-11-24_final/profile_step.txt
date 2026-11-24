@@ -1,0 +1,27 @@
+decode step: 123.2 ms
+         358696 function calls (355501 primitive calls) in 0.370 seconds
+
+   Ordered by: internal time
+   List reduced from 140 to 15 due to restriction <15>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      291    0.100    0.000    0.166    0.001 /home/beryex/toolgrammar_wt_eval/minitorch/cuda_kernel_ops.py:317(matrix_multiply)
+      576    0.098    0.000    0.130    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/cuda_kernel_ops.py:125(ret)
+      180    0.020    0.000    0.027    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/cuda_kernel_ops.py:84(ret)
+       75    0.013    0.000    0.018    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/cuda_kernel_ops.py:445(layernorm_fw)
+     9405    0.010    0.000    0.013    0.000 /home/beryex/toolgrammar_env/lib/python3.13/site-packages/numpy/ctypeslib/_ctypeslib.py:187(from_param)
+     9030    0.008    0.000    0.013    0.000 /home/beryex/toolgrammar_env/lib/python3.13/site-packages/numpy/ctypeslib/_ctypeslib.py:238(ndpointer)
+     4104    0.007    0.000    0.025    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/tensor_data.py:158(__init__)
+     9405    0.007    0.000    0.007    0.000 /home/beryex/miniconda3/lib/python3.13/ctypes/__init__.py:530(cast)
+    17229    0.006    0.000    0.006    0.000 {built-in method numpy.array}
+     2118    0.006    0.000    0.006    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/tensor_data.py:191(is_contiguous)
+     3768    0.006    0.000    0.012    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/tensor_data.py:209(index)
+2391/1410    0.006    0.000    0.356    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/tensor_functions.py:46(apply)
+     9813    0.004    0.000    0.004    0.000 {method 'astype' of 'numpy.ndarray' objects}
+    11172    0.004    0.000    0.004    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/tensor.py:84(__init__)
+    59655    0.004    0.000    0.004    0.000 {built-in method builtins.isinstance}
+
+
+lm_head (768x50257): 2.3 ms
+fc_in   (768x3072):  0.7 ms
+q_proj  (768x768):   0.6 ms

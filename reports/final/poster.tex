@@ -87,7 +87,8 @@ that would break the grammar.
 This guarantee has two costs.
 \begin{itemize}
 \item A \textbf{mask at every decoding step}. Checking every token of the vocabulary takes
-  \naiveGMeanMs\ms{} per step for GPT-2, longer than a forward pass.
+  \naiveGMeanMs\ms{} per step for GPT-2, where a forward pass in PyTorch takes
+  \etoenoneHfForward\ms.
 \item A \textbf{grammar compilation for every request}. An agent sends its tool list with each
   request, and the list changes.
 \end{itemize}

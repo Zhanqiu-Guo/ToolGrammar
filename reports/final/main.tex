@@ -88,8 +88,8 @@ before sampling, so only tokens that keep the output valid can be chosen.
 
 The mask is a systems problem for two reasons. First, it sits on the critical path of every
 decoding step. A naive engine runs every token of the vocabulary through the parser, which
-takes \naiveGMeanMs\ms{} per step for the 50K tokens of GPT-2 in our implementation, more
-than a forward pass of the model. Second, the grammar is not static. An agent framework sends
+takes \naiveGMeanMs\ms{} per step for the 50K tokens of GPT-2 in our implementation, where a
+forward pass of the PyTorch model takes \etoenoneHfForward\ms. Second, the grammar is not static. An agent framework sends
 its tool list with every request, and the list changes as tools are added or selected. An engine that compiles one grammar per request
 repeats almost all of its work, and an engine that precomputes masks for every tool pays for
 tools that the call never uses.
@@ -589,7 +589,7 @@ two are of the same order, \memtgBfcl{} against \memxgrBfcl\,MB. Most of our mem
 masks but the tables that intern parser frames and states and the per-entry overhead of the
 store. The store never evicts, so it grows with the number of distinct tools an engine has
 seen. llguidance keeps no cache and does not grow, but its tokenizer structures take
-\memllgEngine\,MB and \memllgInitMs\ms{} to build. Constructing our engine takes \memtgInit\ms, against \memxgrInit\ms{} for XGrammar.
+\memllgEngine\,MB and \memllgInit\ms{} to build. Constructing our engine takes \memtgInit\ms, against \memxgrInit\ms{} for XGrammar.
 
 \subsection{Bottleneck Analysis of the Decode Step}
 A decode step of GPT-2 with a KV cache multiplies one vector with about 124M weights, which is
@@ -610,7 +610,8 @@ Several things did not work or did not matter. Lazy tool grammars are a loss on 
 tool set at every size we measured. Name-to-arguments dispatch does not make masks faster in JSON mode. It is a
 correctness mechanism, as the validity numbers without dispatch show. Overlapping the mask
 with the forward pass hides a mask only as long as the mask is shorter than the pass, and the
-naive engine in Python gains nothing from it. Our compilation of structural tags is still
+naive engine in Python gains nothing from it, with \etoenaiveoverlapMtToks{} against
+\etoenaiveMtToks{} tokens per second. Our compilation of structural tags is still
 slower than that of XGrammar, \tagsTgGCompile{} against \tagsXgrGCompile\ms{} on 32 tools,
 and tag mode has neither the cache of compiled tools nor lazy grammars.
 Finally, a more aggressive widening of FOLLOW sets brought no further reuse and we removed

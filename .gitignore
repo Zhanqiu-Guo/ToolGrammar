@@ -8,3 +8,9 @@ minitorch/cuda_kernels/*.so
 logs/
 *.out
 toolgrammar/_core*.so
+results/smoke/
+results/*/log_*.txt
+reports/final/*.aux
+reports/final/*.log
+reports/final/*.out
+reports/final/*.blg

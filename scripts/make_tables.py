@@ -7,6 +7,7 @@ in the text), so no number in the report is typed by hand. ``--show`` prints the
 """
 import _bootstrap  # noqa: F401
 import argparse
+import gzip
 import json
 import os
 import re
@@ -23,7 +24,7 @@ def load(run, name):
     path = os.path.join(run, name)
     if not os.path.exists(path):
         return []
-    with open(path) as f:
+    with (gzip.open(path, "rt") if path.endswith(".gz") else open(path)) as f:
         return [json.loads(line) for line in f if line.strip() and not line.startswith('{"env"')]
 
 
@@ -272,7 +273,8 @@ def table_e2e(run, num):
             cells += [fmt(vals[0]), "--" if eng == "none" else fmt(vals[1]),
                       "--" if eng == "none" else fmt(vals[2], 2 if vals[2] < 10 else 1)]
         if any(c != "--" for c in cells):
-            lines.append(f"{label} & " + " & ".join(cells) + " \\\\")
+            if key != "naive":      # five digits of microseconds do not fit the column; the text gives its numbers
+                lines.append(f"{label} & " + " & ".join(cells) + " \\\\")
             text.append(f"{label:28s} {valid_cell:>5s} " + " ".join(f"{c:>8s}" for c in cells))
         if key in ("xgr",):
             lines.append("\\midrule")
@@ -403,7 +405,7 @@ def gc_numbers(first_run, num):
     ours = others = ours_slow = others_slow = 0
     sizes = []
     for name in sorted(os.listdir(first_run)):
-        if not (name.startswith("stream_") and name.endswith(".jsonl")):
+        if not (name.startswith("stream_") and name.endswith((".jsonl", ".jsonl.gz"))):
             continue
         for r in load(first_run, name):
             t = np.array(r.get("req_total_ms") or [])[1:]
