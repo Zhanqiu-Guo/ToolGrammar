@@ -9,7 +9,7 @@ import pytest
 from transformers import AutoTokenizer
 
 from toolgrammar.eval.replay import make_traces, replay
-from toolgrammar.grammar import ENGINES, TokenizerInfo, get_engine
+from toolgrammar.grammar import ENGINES, EXTERNAL_ENGINES, TokenizerInfo, get_engine
 from toolgrammar.grammar.tokenizer_info import TOKENIZERS
 from toolgrammar.workloads import load_demo_tools, make_toolset, tool_call_schema
 
@@ -49,6 +49,8 @@ def reference(tokenizer):
 
 def _engine_params():
     for name in ENGINES:
+        if name in EXTERNAL_ENGINES:      # own JSON language, not bit-comparable: tests/test_external_backends.py
+            continue
         marks = [pytest.mark.slow] if name in SLOW else []
         yield pytest.param(name, marks=marks)
 

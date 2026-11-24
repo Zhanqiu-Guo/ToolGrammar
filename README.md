@@ -56,6 +56,7 @@ toolgrammar/
 │   │   ├── bitmask.py         # packed int32 token bitmask (XGrammar-compatible layout)
 │   │   ├── tokenizer_info.py  # vocab -> raw bytes (byte-level BPE), special/stop tokens
 │   │   ├── xgrammar_backend.py# official XGrammar behind our interface (baseline + oracle)
+│   │   ├── external_backends.py# llguidance / outlines-core / lm-format-enforcer behind our interface (baselines)
 │   │   ├── ir.py              # [Stage 1] grammar IR (Lit / CharClass / Ref, right-recursive repetition)
 │   │   ├── json_schema.py     # [Stage 1] JSON Schema subset -> grammar IR (same language as XGrammar)
 │   │   ├── parser.py          # [Stage 1] byte-level nondeterministic PDA, UTF-8 validation like XGrammar
@@ -126,13 +127,22 @@ class GrammarMatcher:                     # one per request; holds the parser st
 ```
 
 Engines are registered in `toolgrammar/grammar/__init__.py::ENGINES`
-(`xgrammar`, `naive`, `cached`, `toolgrammar`) and selected with `--engine` or
+(`xgrammar`, `naive`, `cached`, `toolgrammar`, ...) and selected with `--engine` or
 `--engines` in every script. The bitmask uses XGrammar's layout: bit `i % 32` of
 word `i // 32` means token `i` is allowed. So
 `tests/test_engine_conformance.py` can compare our masks to the official ones
 bit for bit, at every step of random valid traces. An engine that still raises
 `NotImplementedError` is skipped; once a stage is implemented, its conformance
 tests run automatically.
+
+Three other constrained-decoding engines are wrapped as baselines for the mask
+microbenchmark (`toolgrammar/grammar/external_backends.py`, optional packages):
+`llguidance`, `outlines` (outlines-core) and `lmfe` (lm-format-enforcer). They
+generate their own JSON language (whitespace, escapes, number rules), so their
+masks are never diffed against XGrammar (`EXTERNAL_ENGINES`); instead
+`tests/test_external_backends.py` checks that replayed valid calls are accepted
+token by token. Options: `llguidance@forcing=false` (full masks instead of
+forced canonical tokens), `llguidance@fresh=true` (a new matcher per request).
 
 ---
 
@@ -164,6 +174,8 @@ On PSC Bridges-2 we reuse the course venv (Python 3.12, torch 2.9.1 + cu128):
 ```bash
 source ~/11868/llmsys_hw3/.venv/bin/activate     # or: python -m venv .venv && pip install -r requirements.txt
 pip install xgrammar==0.2.8 jsonschema           # if not present
+# optional: other constrained-decoding engines as baselines for scripts/bench_mask.py
+pip install --no-deps llguidance==1.9.1 outlines-core==0.2.14 lm-format-enforcer==0.11.3 interegular==0.3.3
 ```
 
 GPU node (V100):
@@ -195,6 +207,10 @@ python scripts/bench_mask.py --engines xgrammar --tokenizers gpt2 llama3 \
     --tools demo synthetic:16:nested:high bfcl:multiple:32 --out results/mask.jsonl
 # ... with bit-exact differential checking against official XGrammar
 python scripts/bench_mask.py --engines cached --check-against xgrammar
+# ... against other engines (own JSON language: no --check-against, rejected valid traces are counted);
+# --compile-timeout runs every cell in its own process and records status=timeout / oom / error
+python scripts/bench_mask.py --engines cached_cpp xgrammar@max_threads=1 llguidance outlines lmfe \
+    --tools demo bfcl:multiple:32 --compile-timeout 120
 
 # end-to-end: throughput, overhead vs. unconstrained, schema-valid rate
 python scripts/bench_e2e.py --engines none xgrammar --tools demo --n 8
@@ -306,6 +322,7 @@ Tests that need `xgrammar`, the C++ core (`./compile_core.sh`) or the CUDA kerne
 | (3) XGrammar-style cache | `cached` | adaptive mask cache |
 | (4) full ToolGrammar | `toolgrammar` | + dispatch, lazy and cross-schema compilation |
 | reference | `xgrammar` | official implementation (differential + baseline) |
+| other engines | `llguidance`, `outlines`, `lmfe` | on-the-fly Earley + lexer / regex-DFA token index / character-level walk (mask microbenchmark only) |
 
 Metrics: grammar compile latency, per-step mask latency (`bench_mask.py`),
 end-to-end tokens/s and overhead relative to (1) (`bench_e2e.py`), cache hit

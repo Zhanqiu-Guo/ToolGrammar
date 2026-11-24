@@ -17,6 +17,13 @@ pybind11
 xgrammar==0.2.8
 jsonschema
 
+# Optional: other constrained-decoding engines for scripts/bench_mask.py (install with --no-deps;
+# tests/test_external_backends.py skips without them)
+# llguidance==1.9.1
+# outlines-core==0.2.14
+# lm-format-enforcer==0.11.3
+# interegular==0.3.3        # required by lm-format-enforcer
+
 # Tests
 pytest==9.0.2
 hypothesis==6.148.7
