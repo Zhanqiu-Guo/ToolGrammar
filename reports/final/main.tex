@@ -272,7 +272,7 @@ def _retry(self, fn, *args):
 \end{lstlisting}
 
 \subsection{Verification}
-The test suite has 413 tests. It compares every engine with XGrammar bit for bit on random
+The test suite has 413 passing tests. It compares every engine with XGrammar bit for bit on random
 valid calls, fuzzes the schema language at the byte level, and compares the Python and C++
 implementations. The mask benchmarks check every mask against XGrammar while they measure, and
 a separate pass replays the request streams with the same check, which covers

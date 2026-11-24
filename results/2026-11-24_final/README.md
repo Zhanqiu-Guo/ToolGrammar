@@ -38,6 +38,11 @@ upstream XGrammar with and without our thread-pool patch (`xgrammar_upstream/`).
   sampled from a pool of twice their size (dynamic), or made of tools no earlier request
   contained (disjoint). Warm numbers are means over requests 2 to 10. The BFCL stream is the
   1,053 requests of the BFCL `live_multiple` category in three shuffled orders.
+- The grammar time counts the compilation and the mask calls. Matcher construction and
+  `accept_token` are not counted. `scripts/check_timed_calls.py` times them too
+  (`timed_calls.txt`): they add 0.03 to 0.10 ms per request for every engine, and every lazy
+  build of our engine is triggered inside a mask call, so the deferred work is in the reported
+  time.
 - Our engines are single-threaded. XGrammar is reported with one compile thread and at the best
   of 1, 2, 4 and 8 threads for each configuration (its default of 8 threads is slower than one
   thread on warm caches on this machine, see `stream_threads.jsonl` and `xgrammar_upstream/`).
