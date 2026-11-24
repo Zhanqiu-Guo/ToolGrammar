@@ -134,6 +134,21 @@ def test_llguidance_forcing_narrows_the_mask(setup):
     assert singletons > 0
 
 
+def test_outlines_refuses_untyped_values(setup):
+    """outlines-core 0.2.14 does not group the alternatives of an untyped value, so the regex of
+    ``{"v": <any>}`` also matches a bare string or number. The adapter refuses such schemas instead
+    of benchmarking another language."""
+    _, info = setup
+    engine = _engine("outlines", info)
+    schema = {"type": "object", "properties": {"v": {}}, "required": ["v"], "additionalProperties": False}
+    assert engine._build_regex('{"type": "object", "properties": {"v": {}}, "required": ["v"]}').count("|(null)|") == 1
+    with pytest.raises(NotImplementedError):
+        engine.compile_json_schema(schema)
+    with pytest.raises(NotImplementedError):
+        engine.compile_json_schema({"type": "array", "items": {"anyOf": [{"type": "string"}, {}]}})
+    assert not engine._has_untyped(tool_call_schema(load_demo_tools()))
+
+
 def test_lmfe_accepts_ascii_traces(setup, monkeypatch):
     tok, info = setup
     engine = _engine("lmfe", info)
