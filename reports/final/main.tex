@@ -318,6 +318,16 @@ request contained (disjoint). A warm number is the mean over requests 2 to 10. B
 the CPU are repeated five times with different seeds and end-to-end runs three times. Memory is
 the anonymous resident memory of a fresh process, read at the same points for every engine.
 
+One property of the Python runtime needs care. A full garbage collection of the interpreter
+scans every tracked object, which takes 50\ms{} or more in a process that has loaded a
+tokenizer and PyTorch, whichever engine runs. In a first run of the evaluation such a pause
+fell into \gcOursSlow{} of \gcOursRequests{} requests of our engines, which allocate Python
+objects, and into \gcOthersSlow{} of the \gcOthersRequests{} requests of single-threaded
+XGrammar and llguidance.
+For all results below we collect garbage and call \texttt{gc.freeze()} before each timed
+stream, as a server does after loading its model, for every engine. The collector stays
+enabled, and a collection then scans only the objects of the engine under test.
+
 \begin{table*}[t]
 \centering\small
 \caption{Compile time (ms) and time of one mask (\textmu s) on a grammar of 32 BFCL tools.

@@ -366,11 +366,38 @@ def extra_numbers(run, num):
             num.add(f"tags{ename}{tname}Compile", stats(sel(tags, engine=eng, tokenizer=tk, tools="bfcl:multiple:32"), "compile_ms")[0])
 
 
+def gc_numbers(first_run, num):
+    """Requests of the first evaluation run (collector not yet frozen) that contain a full collection."""
+    ours = others = ours_slow = others_slow = 0
+    sizes = []
+    for name in sorted(os.listdir(first_run)):
+        if not (name.startswith("stream_") and name.endswith(".jsonl")):
+            continue
+        for r in load(first_run, name):
+            t = np.array(r.get("req_total_ms") or [])[1:]
+            if not len(t):
+                continue
+            slow = t[(t > 20) & (t > 10 * np.median(t))]
+            if r["engine"].startswith(("toolgrammar", "cached")):
+                ours, ours_slow = ours + len(t), ours_slow + len(slow)
+                sizes += list(slow)
+            elif r["engine"] in (XG1, "llguidance"):      # single-threaded: no thread-pool stalls to confuse with
+                others, others_slow = others + len(t), others_slow + len(slow)
+    num.add("gcOursRequests", ours, text=f"{ours:,}".replace(",", "{,}"))
+    num.add("gcOursSlow", ours_slow, 0)
+    num.add("gcOthersRequests", others, text=f"{others:,}".replace(",", "{,}"))
+    num.add("gcOthersSlow", others_slow, 0)
+    if sizes:
+        num.add("gcPauseMin", min(sizes), 0)
+        num.add("gcPauseMax", max(sizes), 0)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("run")
     p.add_argument("--out", default=None)
     p.add_argument("--show", action="store_true")
+    p.add_argument("--first-run", default=None, help="results of the run before the collector was frozen")
     args = p.parse_args()
     out = args.out or os.path.join(args.run, "gen")
     os.makedirs(out, exist_ok=True)
@@ -384,6 +411,8 @@ def main():
             print(f"== {name}")
             print("\n".join(text))
     extra_numbers(args.run, num)
+    if args.first_run:
+        gc_numbers(args.first_run, num)
     with open(os.path.join(out, "numbers.tex"), "w") as f:
         f.write(num.tex())
     print(f"wrote {len(num.items)} numbers and 5 tables to {out}")
