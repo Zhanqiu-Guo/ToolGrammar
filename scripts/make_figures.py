@@ -1,0 +1,319 @@
+"""Figures of the final report and poster, drawn from one results directory.
+
+    python scripts/make_figures.py results/<run> --out reports/final/figs
+
+Every figure reads the jsonl files written by ``scripts/run_final.sh``; a figure whose input is
+missing is skipped. Engines keep the same color, marker and line style in every figure.
+"""
+import _bootstrap  # noqa: F401
+import argparse
+import json
+import os
+import re
+from collections import defaultdict
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+
+# Categorical palette in fixed order (validated: adjacent pairs separate under colour-vision
+# deficiency; three hues are light on white, so every series also has its own marker and label).
+BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED = (
+    "#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948")
+INK, MUTED, GRID = "#0b0b0b", "#52514e", "#d9d8d2"
+
+# engine spec -> (label, color, marker, line style); identity never depends on the figure
+STYLE = {
+    "toolgrammar_cpp": ("ToolGrammar", BLUE, "o", "-"),
+    "toolgrammar_cpp@lazy_tools=false": ("ToolGrammar, eager grammars", MAGENTA, "v", "--"),
+    "toolgrammar_cpp_eager": ("ToolGrammar, no JIT", GREEN, "^", ":"),
+    "cached_cpp": ("Stage 2 (no sharing)", YELLOW, "s", "-."),
+    "xgrammar": ("XGrammar 0.2.8", ORANGE, "D", "-"),
+    "llguidance": ("llguidance", AQUA, "P", "-"),
+    "llguidance@forcing=false": ("llguidance, full masks", AQUA, "P", "--"),
+    "outlines": ("Outlines", VIOLET, "X", "--"),
+    "lmfe": ("lm-format-enforcer", RED, "*", ":"),
+}
+XGR_VARIANTS = ("xgrammar", "xgrammar@max_threads=1", "xgrammar@max_threads=2", "xgrammar@max_threads=4")
+
+
+def setup_style():
+    plt.rcParams.update({
+        "font.size": 7.5, "axes.titlesize": 8, "axes.labelsize": 7.5, "legend.fontsize": 6.8,
+        "xtick.labelsize": 7, "ytick.labelsize": 7, "font.family": "DejaVu Sans",
+        "pdf.fonttype": 42, "ps.fonttype": 42, "axes.spines.top": False, "axes.spines.right": False,
+        "axes.edgecolor": MUTED, "axes.labelcolor": INK, "xtick.color": MUTED, "ytick.color": MUTED,
+        "text.color": INK, "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.5,
+        "axes.axisbelow": True, "lines.linewidth": 1.3, "lines.markersize": 4, "legend.frameon": False,
+        "figure.dpi": 150, "savefig.bbox": "tight", "savefig.pad_inches": 0.02,
+    })
+
+
+def load(run, name):
+    path = os.path.join(run, name)
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        return [json.loads(line) for line in f if line.strip() and not line.startswith('{"env"')]
+
+
+def mean_by(rows, keys, metric):
+    """{key tuple: (mean, std, n)} of ``metric`` over rows grouped by ``keys``."""
+    groups = defaultdict(list)
+    for r in rows:
+        v = r.get(metric)
+        if v is not None and not (isinstance(v, float) and np.isnan(v)):
+            groups[tuple(r.get(k) for k in keys)].append(v)
+    return {k: (float(np.mean(v)), float(np.std(v, ddof=1)) if len(v) > 1 else 0.0, len(v)) for k, v in groups.items()}
+
+
+def save(fig, out, name):
+    os.makedirs(out, exist_ok=True)
+    for ext in ("pdf", "png"):
+        fig.savefig(os.path.join(out, f"{name}.{ext}"), dpi=300)
+    plt.close(fig)
+    print("wrote", os.path.join(out, name + ".pdf"))
+
+
+def log_ticks(ax, axis, values):
+    getattr(ax, f"set_{axis}scale")("log")
+    getattr(ax, f"set_{axis}ticks")(values)
+    getattr(ax, f"set_{axis}ticklabels")([f"{v:g}" for v in values])
+    getattr(ax, f"{axis}axis").set_minor_locator(matplotlib.ticker.NullLocator())
+
+
+# ------------------------------------------------------------------ request streams vs. number of tools
+def fig_stream_scaling(run, out, metric="warm_total_ms"):
+    rows = [r for r in load(run, "stream_main.jsonl") if r["tokenizer"] == "gpt2"]
+    if not rows:
+        return
+    agg = mean_by(rows, ("mode", "engine", "n_tools"), metric)
+    ns = sorted({k[2] for k in agg})
+    series = ["cached_cpp", "xgrammar", "llguidance", "toolgrammar_cpp@lazy_tools=false", "toolgrammar_cpp"]
+    fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.25), sharey=True)
+    titles = {"static": "Static tool set", "dynamic": "Dynamic: tools recur", "disjoint": "Disjoint: every tool is new"}
+    for ax, mode in zip(axes, ("static", "dynamic", "disjoint")):
+        for eng in series:
+            label, color, marker, ls = STYLE[eng]
+            if eng == "xgrammar":       # XGrammar at its best thread count, per point
+                ys = [min((agg[(mode, v, n)][0] for v in XGR_VARIANTS if (mode, v, n) in agg), default=np.nan) for n in ns]
+                label = "XGrammar 0.2.8 (best thread count)"
+            else:
+                ys = [agg.get((mode, eng, n), (np.nan,))[0] for n in ns]
+            ax.plot(ns, ys, color=color, marker=marker, linestyle=ls, label=label, markeredgecolor="white",
+                    markeredgewidth=0.5)
+        ax.set_title(titles[mode], loc="left")
+        ax.set_xlabel("Tools per request")
+        log_ticks(ax, "x", ns)
+        ax.set_yscale("log")
+    axes[0].set_ylabel("Grammar time per request (ms)")
+    axes[0].yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles[::-1], labels[::-1], loc="lower center", ncol=5, bbox_to_anchor=(0.5, -0.09), columnspacing=1.2,
+               handlelength=2.4)
+    fig.tight_layout(w_pad=0.6)
+    save(fig, out, "stream_scaling")
+
+
+# ------------------------------------------------------------------ per-step mask latency distribution
+def fig_mask_latency(run, out, tools="bfcl:multiple:32"):
+    rows = [r for r in load(run, "mask_json.jsonl") + load(run, "mask_external.jsonl")
+            if r.get("tools") == tools and r.get("mask_us_pcts") and r.get("status", "ok") == "ok"]
+    if not rows:
+        return
+    series = ["outlines", "llguidance", "llguidance@forcing=false", "xgrammar@max_threads=1", "toolgrammar_cpp_eager",
+              "toolgrammar_cpp"]
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.2), sharey=True)
+    pct = np.arange(101)
+    for ax, tk, title in zip(axes, ("gpt2", "llama3"), ("GPT-2 vocabulary (50K tokens)", "Llama-3 vocabulary (128K tokens)")):
+        for eng in series:
+            curves = [r["mask_us_pcts"] for r in rows if r["engine"] == eng and r["tokenizer"] == tk]
+            if not curves:
+                continue
+            label, color, marker, ls = STYLE["xgrammar" if eng.startswith("xgrammar") else eng]
+            if eng.startswith("xgrammar"):
+                label = "XGrammar 0.2.8"
+            ax.plot(np.mean(curves, axis=0)[1:100], pct[1:100], color=color, linestyle=ls, label=label)
+        ax.set_xscale("log")
+        ax.set_title(title, loc="left")
+        ax.set_xlabel("Time of one mask (µs)")
+        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+        ax.set_yticks([1, 25, 50, 75, 99])
+    axes[0].set_ylabel("Percentile of decoding steps")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles[::-1], labels[::-1], loc="lower center", ncol=6, bbox_to_anchor=(0.5, -0.09), columnspacing=1.2,
+               handlelength=2.4)
+    fig.tight_layout(w_pad=0.6)
+    save(fig, out, "mask_latency")
+
+
+# ------------------------------------------------------------------ where compile time goes, before / after
+PHASES = [("schema_ms", "Schema compiler (Python)", ORANGE), ("follow_ms", "FIRST/FOLLOW (Python)", YELLOW),
+          ("sync_ms", "Rule sync", MAGENTA), ("classify_ms", "Classification at compile time (C++)", BLUE),
+          ("jit_classify_ms", "Classification inside masks (C++)", AQUA), ("lazy_ms", "Lazy grammar build", GREEN),
+          ("rest_ms", "Mask lookups", VIOLET)]
+
+
+def fig_compile_breakdown(run, out, n_tools=32):
+    after = [r for r in load(run, "profile.jsonl") if r["n_tools"] == n_tools and r["tokenizer"] == "gpt2"]
+    before = [r for r in load(run, "before_profile.jsonl") if r["n_tools"] == n_tools and r["tokenizer"] == "gpt2"]
+    if not after:
+        return
+    configs = [("Mid-term engine", before, "toolgrammar_cpp"),
+               ("+ tool cache, integer FOLLOW,\nfirst-byte filter", after, "toolgrammar_cpp@lazy_tools=false"),
+               ("+ lazy tool grammars", after, "toolgrammar_cpp")]
+    scenarios = [("Cold request", "static", "cold"), ("Warm, tools recur", "dynamic", "warm"),
+                 ("Warm, every tool new", "disjoint", "warm")]
+    fig, axes = plt.subplots(1, 3, figsize=(7.0, 1.75), sharey=True)
+    for ax, (title, mode, part) in zip(axes, scenarios):
+        for y, (label, rows, eng) in enumerate(configs[::-1]):
+            sel = [r[part] for r in rows if r["engine"] == eng and r["mode"] == mode and part in r]
+            if not sel:
+                continue
+            m = {k: float(np.mean([s.get(k, 0.0) for s in sel])) for k in sel[0]}
+            m["rest_ms"] = max(m["total_ms"] - sum(m.get(k, 0.0) for k, _, _ in PHASES[:-1]), 0.0)
+            left = 0.0
+            for key, name, color in PHASES:
+                w = m.get(key, 0.0)
+                ax.barh(y, w, left=left, height=0.62, color=color, edgecolor="white", linewidth=0.8,
+                        label=name if y == 0 else None)
+                left += w
+            ax.text(left, y, f" {m['total_ms']:.1f} ms", va="center", ha="left", color=INK, fontsize=6.8)
+        ax.set_title(title, loc="left")
+        ax.set_xlabel("Grammar time per request (ms)")
+        ax.set_yticks(range(len(configs)))
+        ax.set_yticklabels([c[0] for c in configs[::-1]])
+        ax.grid(axis="y", visible=False)
+        ax.set_xlim(0, ax.get_xlim()[1] * 1.22)
+    handles, labels = axes[-1].get_legend_handles_labels()
+    seen = dict(zip(labels, handles))
+    order = [name for _, name, _ in PHASES if name in seen]
+    fig.legend([seen[n] for n in order], order, loc="lower center", ncol=4, bbox_to_anchor=(0.5, -0.2), columnspacing=1.2,
+               handlelength=1.2)
+    fig.tight_layout(w_pad=0.6)
+    save(fig, out, "compile_breakdown")
+
+
+# ------------------------------------------------------------------ XGrammar compile threads (upstream A/B)
+def parse_ab(path):
+    """{build: {threads: (cold median, warm median)}} from recon/ab.sh output."""
+    out, build = {}, None
+    for line in open(path):
+        m = re.match(r"=== (\w+)", line)
+        if m:
+            build = m.group(1)
+            out[build] = {}
+            continue
+        m = re.match(r"\s*(\d+) \|\s*([\d.]+) \[.*?\] \|\s*([\d.]+) \[", line)
+        if m and build:
+            out[build][int(m.group(1))] = (float(m.group(2)), float(m.group(3)))
+    return out
+
+
+def fig_xgr_threads(run, out):
+    path = os.path.join(run, "xgrammar_upstream", "ab_gpt2_32.txt")
+    if not os.path.exists(path):
+        return
+    data = parse_ab(path)
+    fig, axes = plt.subplots(1, 2, figsize=(3.35, 1.9), sharey=True)
+    for ax, col, title in zip(axes, (0, 1), ("Cold compile", "Warm compile")):
+        for build, label, color, marker in (("base", "upstream main", ORANGE, "D"), ("fix", "with our patch", BLUE, "o")):
+            ts = sorted(data.get(build, {}))
+            ys = [data[build][t][col] for t in ts]
+            ax.plot(ts, ys, color=color, marker=marker, markeredgecolor="white", markeredgewidth=0.5)
+            if ts:
+                ax.annotate(label, (ts[-1], ys[-1]), xytext=(-3, 6 if build == "base" else -9), textcoords="offset points",
+                            ha="right", color=INK, fontsize=6.6)
+        ax.set_title(title, loc="left")
+        ax.set_xlabel("max_threads")
+        log_ticks(ax, "x", [1, 2, 4, 8, 16])
+        ax.set_yscale("log")
+        ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+    axes[0].set_ylabel("Compile time (ms)")
+    fig.tight_layout(w_pad=0.5)
+    save(fig, out, "xgr_threads")
+
+
+# ------------------------------------------------------------------ grammar time inside a decode step
+def fig_e2e_step(run, out):
+    panels = [("hf", "PyTorch GPT-2"), ("minitorch", "MiniTorch GPT-2")]
+    data = {m: [r for r in load(run, f"e2e_{m}.jsonl") if r["tools"] == "demo" and r["format"] == "json"
+                and r["grammar"] == "dispatched"] for m, _ in panels}
+    if not any(data.values()):
+        return
+    bars = [("XGrammar\nNumPy apply", "xgrammar@max_threads=1", "numpy", False),
+            ("ToolGrammar\nNumPy apply", "toolgrammar_cpp", "numpy", False),
+            ("ToolGrammar\nC++ apply", "toolgrammar_cpp", "cpp", False),
+            ("ToolGrammar\nmasked argmax", "toolgrammar_cpp", "argmax", False),
+            ("ToolGrammar\nargmax + overlap", "toolgrammar_cpp", "argmax", True)]
+    parts = [("fill", "Mask fill", BLUE), ("apply_ms", "Mask application", ORANGE), ("accept_ms", "Accept token", AQUA)]
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.0), sharey=True)
+    for ax, (model, title) in zip(axes, panels):
+        rows = data[model]
+        fwd = [r["forward_ms"] for r in rows if r["engine"] == "none"]
+        for x, (label, eng, apply, overlap) in enumerate(bars):
+            sel = [r for r in rows if r["engine"] == eng and r["apply"] == apply and r["overlap"] == overlap]
+            if not sel:
+                continue
+            bottom = 0.0
+            for key, name, color in parts:
+                k = ("fill_wait_ms" if overlap else "fill_ms") if key == "fill" else key
+                v = float(np.mean([r[k] for r in sel])) * 1e3
+                ax.bar(x, v, bottom=bottom, width=0.62, color=color, edgecolor="white", linewidth=0.8,
+                       label=name if x == 0 else None)
+                bottom += v
+            ax.text(x, bottom, f"{bottom:.0f}", ha="center", va="bottom", color=INK, fontsize=6.8)
+        step = f", forward pass {np.mean(fwd):.1f} ms per step" if fwd else ""
+        ax.set_title(title + step, loc="left")
+        ax.set_xticks(range(len(bars)))
+        ax.set_xticklabels([b[0] for b in bars], fontsize=6.3)
+        ax.grid(axis="x", visible=False)
+    axes[0].set_ylabel("Grammar time per step (µs)")
+    handles, labels = axes[0].get_legend_handles_labels()
+    if not handles:
+        handles, labels = axes[1].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.1), handlelength=1.2)
+    fig.tight_layout(w_pad=0.6)
+    save(fig, out, "e2e_step")
+
+
+# ------------------------------------------------------------------ a long stream of real tool sets
+def fig_bfcl_stream(run, out, window=50):
+    rows = [r for r in load(run, "stream_bfcl.jsonl") if r["tokenizer"] == "gpt2" and r["mode"] == "native"]
+    if not rows:
+        return
+    series = ["xgrammar@max_threads=1", "llguidance", "toolgrammar_cpp@lazy_tools=false", "toolgrammar_cpp"]
+    fig, ax = plt.subplots(figsize=(3.35, 2.0))
+    for eng in series:
+        runs = [np.asarray(r["req_total_ms"]) for r in rows if r["engine"] == eng]
+        if not runs:
+            continue
+        n = min(len(x) for x in runs)
+        # median over a sliding window of requests, then mean over the shuffled orders
+        med = np.mean([[np.median(x[max(0, i - window + 1):i + 1]) for i in range(n)] for x in runs], axis=0)
+        label, color, _, ls = STYLE["xgrammar" if eng.startswith("xgrammar") else eng]
+        ax.plot(np.arange(1, n + 1), med, color=color, linestyle=ls, label=label)
+    ax.set_yscale("log")
+    ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+    ax.set_xlabel("Request number in the BFCL stream")
+    ax.set_ylabel(f"Grammar time per request (ms),\nmedian of the last {window}")
+    ax.legend(loc="upper right", ncol=1)
+    save(fig, out, "bfcl_stream")
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("run", help="results directory written by scripts/run_final.sh")
+    p.add_argument("--out", default=None, help="output directory (default: <run>/figs)")
+    args = p.parse_args()
+    out = args.out or os.path.join(args.run, "figs")
+    setup_style()
+    for fig in (fig_stream_scaling, fig_mask_latency, fig_compile_breakdown, fig_xgr_threads, fig_e2e_step,
+                fig_bfcl_stream):
+        fig(args.run, out)
+
+
+if __name__ == "__main__":
+    main()

@@ -34,7 +34,7 @@ from transformers import AutoTokenizer
 
 from toolgrammar.eval.replay import replay
 from toolgrammar.eval.sysinfo import load_snapshot, system_info
-from toolgrammar.grammar import TokenizerInfo, allocate_bitmask, get_engine
+from toolgrammar.grammar import EXTERNAL_ENGINES, TokenizerInfo, allocate_bitmask, get_engine
 from toolgrammar.grammar.tokenizer_info import TOKENIZERS
 from toolgrammar.workloads import load_bfcl, make_toolset
 from toolgrammar.workloads.instances import dumps, random_instance
@@ -96,12 +96,17 @@ def run_request(engine, tok, info, tools, rng, ref=None):
     trace = tok.encode(dumps(call), add_special_tokens=False) + [info.stop_token_ids[0]]
     m = engine.matcher(compiled)
     bm = allocate_bitmask(info.vocab_size)
-    masks = []
+    masks, rejected = [], 0
     for t in trace:
         s = time.perf_counter()
         m.fill_next_token_bitmask(bm)
         masks.append(time.perf_counter() - s)
-        assert m.accept_token(t)
+        if not m.accept_token(t):
+            # Our engines and XGrammar must accept every valid call. The other engines generate
+            # their own JSON language and may refuse one; the request then ends here and is counted.
+            assert engine.name in EXTERNAL_ENGINES, f"{engine.name} rejected a valid call"
+            rejected = 1
+            break
     checked = 0
     if ref is not None:
         replay(engine, compiled, trace, ref, ref.compile_tool_calls(tools))      # raises on any differing mask
@@ -110,7 +115,7 @@ def run_request(engine, tok, info, tools, rng, ref=None):
             "total_ms": (t1 - t0 + sum(masks)) * 1e3, "steps": len(trace),
             # the engine's own compile timer: for XGrammar it leaves out our schema normalization
             "engine_compile_ms": compiled.compile_s * 1e3,
-            "max_mask_ms": max(masks) * 1e3, "n_tools": len(tools), "checked_steps": checked}
+            "max_mask_ms": max(masks) * 1e3, "n_tools": len(tools), "checked_steps": checked, "rejected": rejected}
 
 
 def run_stream(name, tok, info, tokenizer, stream_args, n_requests, ref=None):
@@ -144,6 +149,7 @@ def run_stream(name, tok, info, tokenizer, stream_args, n_requests, ref=None):
            "cold_total_ms": cold["total_ms"], "cold_engine_compile_ms": cold["engine_compile_ms"],
            "warm_engine_compile_ms": agg("engine_compile_ms"),
            "checked_steps": sum(r["checked_steps"] for r in reqs),
+           "rejected_requests": sum(r["rejected"] for r in reqs),
            "warm_compile_ms": agg("compile_ms"), "warm_first_mask_ms": agg("first_mask_ms"),
            "warm_total_ms": agg("total_ms"), "warm_first_mask_ms_median": med("first_mask_ms"),
            "warm_total_ms_median": med("total_ms"), "warm_max_mask_ms": agg("max_mask_ms"),

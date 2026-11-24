@@ -312,7 +312,9 @@ def test_integer_follow_sets_equal_reference(fmt):
     first, follow, null = first_follow(g, root)
     assert (first, follow, null) == (rfirst, rfollow, rnull)
     mfirst, mfollow, mnull = first_follow_masks(g, root)
-    assert [set(mask_bytes(m)) for m in mfollow] == rfollow and mnull == rnull
+    n = len(g.rules)
+    assert [set(mask_bytes(mfollow.get(r, 0))) for r in range(n)] == rfollow
+    assert [mnull.get(r, False) for r in range(n)] == rnull
 
 
 def test_grammar_log_and_idempotent_define():
@@ -470,9 +472,40 @@ def test_lazy_rule_error_without_handler():
     store = core.Store(vocab)
     store.set_rule(0, [[("L", b"a"), ("R", 1)]])
     store.set_lazy(1)
-    view = core.View(store, 0, [-1, -1], {}, [], False)
+    view = core.View(store, 0, {}, {}, [], False)
     m = core.Matcher(view)
     with pytest.raises(core.LazyRule, match="^1$"):
         m.accept(0)                                               # "a" then the lazy rule
     store.set_rule(1, [[("L", b"b")]])
     assert m.accept(0) and m.accept(1)
+
+
+@pytest.mark.parametrize("ws", [False, True], ids=["compact", "any_ws"])
+def test_lazy_follow_sets_are_those_of_the_whole_grammar(setup, ws):
+    """The lazy engine never runs a FOLLOW fixpoint over a request's grammar: it reads the
+    envelope's FOLLOW sets off its shape and adds each built tool's sets, computed once per tool.
+    The result must equal the fixpoint over the whole grammar, whatever the build order."""
+    pytest.importorskip("toolgrammar._core")
+    from toolgrammar.grammar.ir import first_follow_masks, reachable
+
+    tok, info = setup
+    tools = load_demo_tools() + make_toolset(10, "nested", "high", seed=9)
+    eng = get_engine("toolgrammar_cpp", info, any_whitespace=ws)
+    c = eng.compile_tool_calls(tools)
+    lg = c.payload
+
+    def check():
+        rules = reachable(eng.grammar, lg.root)
+        want = first_follow_masks(eng.grammar, lg.root, rules)[1]
+        assert {r: lg.masks[r] for r in rules} == want
+
+    check()                                                   # nothing built yet
+    for i in (3, 9, 0, 12):
+        m = eng.matcher(c)
+        for t in _call_tokens(tok, tools[i], i)[:-1]:
+            assert m.accept_token(t)
+        check()
+    assert eng.stats()["lazy_built"] == 4
+    c2 = eng.compile_tool_calls(tools[::-1][:6] + [tools[3]])   # a new grammar over built and unbuilt tools
+    lg = c2.payload
+    check()

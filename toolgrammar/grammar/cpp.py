@@ -90,19 +90,22 @@ _WIDE_MASK = bytes_mask(JSON_VALUE_FOLLOW)
 
 
 def follow_ids(store, g: Grammar, root: int, rules: List[int], context_expansion: bool, widen: bool,
-               interned: Dict[int, int] = None) -> List[int]:
-    """FOLLOW id per rule id (-1 = no context expansion / unreachable).
+               interned: Dict[int, int] = None) -> Dict[int, int]:
+    """FOLLOW id per rule of ``rules`` (the C++ side reads a missing rule as -1 = no context expansion).
 
     ``interned`` caches byte set -> store id across calls for one store (a handful of distinct
     FOLLOW sets cover almost every rule).
     """
-    ids = [-1] * len(g.rules)
     if not context_expansion:
-        return ids
+        return {}
     follow = first_follow_masks(g, root, rules)[1]
-    interned = {} if interned is None else interned
-    for r in rules:
-        f = follow[r]
+    return intern_follow_masks(store, follow, widen, {} if interned is None else interned)
+
+
+def intern_follow_masks(store, masks: Dict[int, int], widen: bool, interned: Dict[int, int]) -> Dict[int, int]:
+    """Byte-set FOLLOW masks -> store FOLLOW ids, widening sets inside the JSON value FOLLOW set."""
+    ids = {}
+    for r, f in masks.items():
         if widen and not f & ~_WIDE_MASK:
             f = _WIDE_MASK
         fid = interned.get(f)
@@ -232,7 +235,7 @@ class LazyToolEntry:
         lazyargs_<d>   ::= <argument grammar>          (declared now, defined when first entered)
     """
 
-    __slots__ = ("key", "tool", "branch", "tail", "lazy", "built_at", "args")
+    __slots__ = ("key", "tool", "branch", "tail", "lazy", "built_at", "args", "follow")
 
     def __init__(self, key: str, tool: Dict[str, Any], branch: int, tail: int, lazy: int):
         self.key = key                # digest of the definition text: identity for the whole-grammar cache
@@ -240,6 +243,7 @@ class LazyToolEntry:
         self.branch, self.tail, self.lazy = branch, tail, lazy
         self.built_at = 0             # engine lazy version at which the argument grammar was built (0: not yet)
         self.args: List[int] = []     # rules of the argument grammar once built
+        self.follow: Dict[int, int] = {}   # FOLLOW byte sets of those rules inside this tool's call
 
     @property
     def envelope(self) -> List[int]:
@@ -253,10 +257,13 @@ class LazyToolEntry:
 class LazyGrammar:
     """Compiled tool-call grammar whose tools may still be unbuilt (payload of CompiledGrammar)."""
 
-    __slots__ = ("view", "root", "entries", "version")
+    __slots__ = ("view", "root", "entries", "version", "masks", "active")
 
-    def __init__(self, view, root: int, entries: List[LazyToolEntry], version: int):
+    def __init__(self, view, root: int, entries: List[LazyToolEntry], version: int, masks: Dict[int, int],
+                 active: List[bool]):
         self.view, self.root, self.entries, self.version = view, root, entries, version
+        self.masks = masks            # rule -> FOLLOW byte set in this grammar, united over the built tools
+        self.active = active          # per tool: its argument rules are known to the view
 
 
 class CppToolGrammarEngine(ToolGrammarEngine):
@@ -298,10 +305,7 @@ class CppToolGrammarEngine(ToolGrammarEngine):
         root = self._compiler().value({"type": "string"}).rule
         self.sync.sync()
         rules = reachable(self.grammar, root)
-        wide = self._follow_interned.setdefault(_WIDE_MASK, self.cstore.intern_follow(mask_bytes(_WIDE_MASK)))
-        fids = [-1] * len(self.grammar.rules)
-        for r in rules:
-            fids[r] = wide
+        fids = intern_follow_masks(self.cstore, dict.fromkeys(rules, _WIDE_MASK), True, self._follow_interned)
         _core().View(self.cstore, root, fids, {}, [], False).precompute(rules)
         self.prewarm_ms = (time.perf_counter() - t) * 1e3
 
@@ -330,7 +334,7 @@ class CppToolGrammarEngine(ToolGrammarEngine):
         branch = g.define(f"lazybranch_{d}", [(Lit(json_literal(tool["name"])), Ref(tail))])
         entry = LazyToolEntry(d, tool, branch, tail, lazy)
         if g.rules[lazy]:                        # the same definition was built before it left the LRU
-            entry.built_at, entry.args = self.lazy_version, reachable(g, lazy)[1:]
+            self._finish_entry(entry)
         else:
             self.cstore.set_lazy(lazy)
         self._lazy_by_rule[lazy] = entry
@@ -338,6 +342,20 @@ class CppToolGrammarEngine(ToolGrammarEngine):
         if len(self._tool_entries) > self.tool_entry_limit:
             self._tool_entries.popitem(last=False)
         return entry
+
+    def _finish_entry(self, entry: LazyToolEntry) -> None:
+        """The argument grammar of ``entry`` exists: record its rules and their FOLLOW sets.
+
+        Inside a call the argument value is always followed by the closing brace of the call
+        (after optional whitespace), so these FOLLOW sets do not depend on the request and are
+        computed once per tool, over the tool's own rules.
+        """
+        g = self.grammar
+        rules = reachable(g, entry.lazy)
+        seed = bytes_mask(b"} \n\r\t") if self.any_whitespace else bytes_mask(b"}")
+        self.lazy_version += 1
+        entry.built_at, entry.args = self.lazy_version, rules[1:]
+        entry.follow = first_follow_masks(g, entry.lazy, rules, seed)[1] if self.context_expansion else {}
 
     def _compile_entries(self, entries, t0: float) -> CompiledGrammar:
         if not self.lazy_tools:
@@ -350,24 +368,38 @@ class CppToolGrammarEngine(ToolGrammarEngine):
         root = g.define(f"lazyroot_{d}", [(Ref(head), Ref(choice))])
         self.sync.sync()
         t2 = time.perf_counter()
-        rules = reachable(g, root)
-        fids = follow_ids(self.cstore, g, root, rules, self.context_expansion, widen=self.widen_follow,
-                          interned=self._follow_interned)
+        # FOLLOW of the envelope, read off its shape (root ::= head choice; choice ::= branch_k;
+        # branch_k ::= "\"name\"" tail_k; tail_k ::= ", \"arguments\": " args_k "}"): the head is
+        # followed by the opening quote of a name, an argument value by the closing brace, and
+        # nothing follows the rest. The FOLLOW sets of built argument grammars are added per tool.
+        masks: Dict[int, int] = {}
+        if self.context_expansion:
+            seed = bytes_mask(b"} \n\r\t") if self.any_whitespace else bytes_mask(b"}")
+            masks = {root: 0, choice: 0, head: bytes_mask(b'"')}
+            for e in entries:
+                masks[e.branch] = masks[e.tail] = 0
+                masks[e.lazy] = seed
+        lg = LazyGrammar(None, root, list(entries), self.lazy_version, masks, [False] * len(entries))
+        for k, e in enumerate(entries):
+            if e.built_at:
+                lg.active[k] = True
+                for r, m in e.follow.items():
+                    masks[r] = masks.get(r, 0) | m
+        fids = intern_follow_masks(self.cstore, masks, self.widen_follow, self._follow_interned)
         t3 = time.perf_counter()
         tool_of_rule = {r: k for k, e in enumerate(entries) for r in e.envelope}
-        tool_rules = [e.jit_rules() for e in entries]
-        view = _core().View(self.cstore, root, fids, tool_of_rule, tool_rules, True)
+        lg.view = _core().View(self.cstore, root, fids, tool_of_rule, [e.jit_rules() for e in entries], True)
         # at compile time: the shared head and every tool's name; the rest of a tool when it is called
-        view.precompute([root, choice, head] + [e.branch for e in entries])
+        lg.view.precompute([root, choice, head] + [e.branch for e in entries])
         t4 = time.perf_counter()
-        self._last_view = view
+        self._last_view = lg.view
         self.compiles += 1
         for key, dt in (("schema_ms", t1 - t0), ("sync_ms", t2 - t1), ("follow_ms", t3 - t2), ("classify_ms", t4 - t3)):
             self.profile[key] = self.profile.get(key, 0.0) + dt * 1e3
-        return CompiledGrammar(LazyGrammar(view, root, list(entries), self.lazy_version), time.perf_counter() - t0)
+        return CompiledGrammar(lg, time.perf_counter() - t0)
 
     def _build_lazy(self, lg: LazyGrammar, rule: int) -> None:
-        """Build the argument grammar behind lazy rule ``rule`` and bring ``lg`` up to date."""
+        """Build the argument grammar behind lazy rule ``rule`` and tell ``lg`` about it."""
         from toolgrammar.workloads.tool_call import normalize_tool
 
         t = time.perf_counter()
@@ -376,19 +408,26 @@ class CppToolGrammarEngine(ToolGrammarEngine):
             g = self.grammar
             args = self._compiler().value(normalize_tool(entry.tool)["parameters"])
             g.define(g.names[entry.lazy], [(args,)])
-            self.lazy_version += 1
             self.lazy_built += 1
-            entry.built_at, entry.args = self.lazy_version, reachable(g, entry.lazy)[1:]
-        self._refresh(lg)
+            self._finish_entry(entry)
+            self.sync.sync()
+        self._activate(lg)
         self.profile["lazy_ms"] = self.profile.get("lazy_ms", 0.0) + (time.perf_counter() - t) * 1e3
 
-    def _refresh(self, lg: LazyGrammar) -> None:
-        """New rules exist below ``lg.root``: sync them, recompute FOLLOW ids, tell the view."""
-        self.sync.sync()
-        rules = reachable(self.grammar, lg.root)
-        fids = follow_ids(self.cstore, self.grammar, lg.root, rules, self.context_expansion, widen=self.widen_follow,
-                          interned=self._follow_interned)
-        lg.view.refresh(fids, [e.jit_rules() for e in lg.entries])
+    def _activate(self, lg: LazyGrammar) -> None:
+        """Give ``lg``'s view the rules and FOLLOW ids of every tool built since it last looked."""
+        for k, e in enumerate(lg.entries):
+            if lg.active[k] or not e.built_at:
+                continue
+            changed = {}
+            for r, m in e.follow.items():
+                old = lg.masks.get(r)
+                new = m if old is None else old | m
+                if new != old:
+                    lg.masks[r] = changed[r] = new
+            fids = intern_follow_masks(self.cstore, changed, self.widen_follow, self._follow_interned)
+            lg.view.activate(k, e.jit_rules(), fids)
+            lg.active[k] = True
         lg.version = self.lazy_version
 
     def _finish(self, root: int, tool_of_rule: Dict[int, int], tool_rules: List[List[int]], t0) -> CompiledGrammar:
@@ -418,8 +457,8 @@ class CppToolGrammarEngine(ToolGrammarEngine):
         lg = compiled.payload
         if not isinstance(lg, LazyGrammar):
             return CppMatcher(lg, self.vocab_size)
-        if any(e.built_at > lg.version for e in lg.entries):     # a tool was built through another grammar
-            self._refresh(lg)
+        if lg.version != self.lazy_version:                      # a tool may have been built through another grammar
+            self._activate(lg)
         return CppMatcher(lg.view, self.vocab_size, on_lazy=lambda rule: self._build_lazy(lg, rule))
 
     def stats(self) -> Dict[str, Any]:

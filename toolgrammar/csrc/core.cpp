@@ -641,7 +641,7 @@ class Store {
 // --------------------------------------------------------------------------------- View
 class View {
  public:
-  View(std::shared_ptr<Store> store, int32_t root, const std::vector<int32_t>& follow_of_rule,
+  View(std::shared_ptr<Store> store, int32_t root, const std::unordered_map<int32_t, int32_t>& follow_of_rule,
        const std::unordered_map<int32_t, int32_t>& tool_of_rule, const std::vector<std::vector<int32_t>>& tool_rules,
        bool jit)
       : store_(std::move(store)), root_(root), follow_(follow_of_rule), tool_of_rule_(tool_of_rule),
@@ -654,7 +654,10 @@ class View {
     for (auto& rules : tool_rules_) jit_rules_.insert(rules.begin(), rules.end());
   }
 
-  int32_t follow(int32_t rule) const { return rule < int32_t(follow_.size()) ? follow_[rule] : -1; }
+  int32_t follow(int32_t rule) const {
+    auto it = follow_.find(rule);
+    return it == follow_.end() ? -1 : it->second;
+  }
 
   void precompute(const std::vector<int32_t>& rules) {
     for (auto& ps : store_->positions(rules)) lookup_pos(int32_t(ps[0]), int32_t(ps[1]), int32_t(ps[2]), ps[3]);
@@ -691,14 +694,21 @@ class View {
     return lookup_pos(f.rule, f.alt, f.pos, f.sub);
   }
 
-  // After lazy rules were built: new FOLLOW ids (the grammar grew) and the rules of each tool.
-  // Positions resolved so far are looked up again, because their FOLLOW id may have changed.
-  void refresh(const std::vector<int32_t>& follow_of_rule, const std::vector<std::vector<int32_t>>& tool_rules) {
-    follow_ = follow_of_rule;
-    tool_rules_ = tool_rules;
-    index_jit_rules();
-    local_.clear();
-    warmed_.clear();
+  // A lazily built tool becomes known to this grammar: its rules (classified on first entry)
+  // and the FOLLOW ids that are new or changed. A rule this view already resolved positions
+  // for can only be one shared with an earlier tool; if its FOLLOW id changed, the positions
+  // resolved so far are looked up again.
+  void activate(int32_t tool, const std::vector<int32_t>& rules, const std::unordered_map<int32_t, int32_t>& follow_ids) {
+    bool changed = false;
+    for (auto& kv : follow_ids) {
+      auto it = follow_.find(kv.first);
+      if (it == follow_.end()) follow_.emplace(kv.first, kv.second);
+      else if (it->second != kv.second) { it->second = kv.second; changed = true; }
+    }
+    if (changed) { local_.clear(); warmed_.clear(); }
+    tool_rules_[tool] = rules;
+    jit_rules_.insert(rules.begin(), rules.end());
+    warmed_.erase(tool);
   }
 
   int32_t tool_of(int32_t config) const {
@@ -713,7 +723,7 @@ class View {
   }
 
   size_t memory_bytes() const {
-    size_t b = sizeof(View) + vec_bytes(follow_) + map_bytes(tool_of_rule_) + vec_bytes(tool_rules_) +
+    size_t b = sizeof(View) + map_bytes(follow_) + map_bytes(tool_of_rule_) + vec_bytes(tool_rules_) +
                map_bytes(warmed_) + map_bytes(local_);
     for (auto& r : tool_rules_) b += vec_bytes(r);
     return b;
@@ -730,7 +740,7 @@ class View {
 
   std::shared_ptr<Store> store_;
   int32_t root_;
-  std::vector<int32_t> follow_;
+  std::unordered_map<int32_t, int32_t> follow_;   // rule -> FOLLOW id (absent: no context expansion)
   std::unordered_map<int32_t, int32_t> tool_of_rule_;
   std::vector<std::vector<int32_t>> tool_rules_;
   bool jit_;
@@ -907,10 +917,10 @@ PYBIND11_MODULE(_core, m) {
       .def("intern_follow", &Store::intern_follow)
       .def("stats", &Store::stats);
   py::class_<View, std::shared_ptr<View>>(m, "View")
-      .def(py::init<std::shared_ptr<Store>, int32_t, const std::vector<int32_t>&,
+      .def(py::init<std::shared_ptr<Store>, int32_t, const std::unordered_map<int32_t, int32_t>&,
                     const std::unordered_map<int32_t, int32_t>&, const std::vector<std::vector<int32_t>>&, bool>())
       .def("precompute", &View::precompute, py::call_guard<py::gil_scoped_release>())
-      .def("refresh", &View::refresh)
+      .def("activate", &View::activate)
       .def_property_readonly("memory_bytes", &View::memory_bytes)
       .def("stats", &View::stats);
   py::class_<Matcher>(m, "Matcher")

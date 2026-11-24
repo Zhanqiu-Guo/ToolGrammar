@@ -294,10 +294,22 @@ on tool sets it had never seen (4.9 vs 8.3 ms at 32 tools).
 Limitation: a tool whose schema uses an unsupported keyword is now reported when it is first
 called, not when the request is compiled.
 
+A 1,053-request BFCL stream (about 4 tools per request, tool sets recur) then showed the lazy
+engine slower than the earlier JIT in steady state: every tool built through one grammar made
+the other cached grammars recompute FOLLOW over their whole rule set, and each grammar view held
+a FOLLOW table as long as the engine's rule table.
+
+| | File | Change | Effect (provisional) |
+|---|---|---|---|
+| [mod] | `toolgrammar/grammar/ir.py` | `first_follow_masks` returns dicts over the rules considered and takes `seed` = FOLLOW(root), so a sub-grammar's FOLLOW sets can be computed alone (FOLLOW is additive in its sources) | cost follows the rules considered, not the rule table |
+| [mod] | `toolgrammar/grammar/cpp.py` | `LazyToolEntry.follow`: FOLLOW sets of a tool's argument rules, computed once when the tool is built (an argument value is always followed by the call's closing brace); a request's FOLLOW sets are the envelope's, read off its shape, united with those of its built tools; `_activate()` hands a view only the tools built since it last looked | FOLLOW phase of a 32-tool request 0.23 -> 0.03 ms; lazy build of a tool 0.49 -> 0.25 ms; BFCL stream mean 0.45 -> 0.34 ms per request |
+| [mod] | `toolgrammar/csrc/core.cpp` | `View` keeps FOLLOW ids in a hash map (was a vector indexed by rule id); `View::activate(tool, rules, ids)` replaces the full refresh and clears resolved positions only if a FOLLOW id changed | no per-view table of the engine's rule count |
+| [mod] | `scripts/bench_compile.py` | an external engine that rejects a valid call ends that request and is counted (`rejected_requests`); our engines and XGrammar still must accept | llguidance rejects 9 of 1,053 BFCL calls |
+
 ### Tests
 | | File | What |
 |---|---|---|
-| [new] | `tests/test_final_eval.py` | engine specs; XGrammar thread option keeps masks; switches keep masks bit-identical to XGrammar; C++ apply and masked argmax equal NumPy (sizes around word boundaries, padding bits set, ties); overlap and every apply mode give the same tokens; tagged-output validation; stream modes; memory accounting; compact tag grammar (Python = C++); integer FOLLOW sets equal a set-based reference; grammar change log; per-tool cache builds the grammar the schema compiler would build and keys on the definition text; prewarm removes string classification from the first request and keeps masks identical; lazy tools build only the tools that are called, in both whitespace modes, across grammars that share a tool, with accept-only callers, rollback and reset; the C++ parser raises `LazyRule` instead of treating a lazy rule as empty |
+| [new] | `tests/test_final_eval.py` | engine specs; XGrammar thread option keeps masks; switches keep masks bit-identical to XGrammar; C++ apply and masked argmax equal NumPy (sizes around word boundaries, padding bits set, ties); overlap and every apply mode give the same tokens; tagged-output validation; stream modes; memory accounting; compact tag grammar (Python = C++); integer FOLLOW sets equal a set-based reference; grammar change log; per-tool cache builds the grammar the schema compiler would build and keys on the definition text; prewarm removes string classification from the first request and keeps masks identical; lazy tools build only the tools that are called, in both whitespace modes, across grammars that share a tool, with accept-only callers, rollback and reset; the C++ parser raises `LazyRule` instead of treating a lazy rule as empty; the lazy engine's per-tool FOLLOW sets equal a fixpoint over the whole grammar after every build |
 
 ## 12. Other constrained-decoding engines as baselines (2026-11-24)
 

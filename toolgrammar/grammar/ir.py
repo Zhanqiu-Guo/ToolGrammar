@@ -247,25 +247,28 @@ def _class_first(cls: CharClass) -> int:
     return m
 
 
-def first_follow_masks(g: Grammar, root: Optional[int] = None, rules: Optional[List[int]] = None):
-    """``first_follow`` with every byte set as a 256-bit integer (``bytes_mask``).
+def first_follow_masks(g: Grammar, root: Optional[int] = None, rules: Optional[List[int]] = None, seed: int = 0):
+    """``first_follow`` with every byte set as a 256-bit integer (``bytes_mask``), as dicts
+    ``rule id -> value`` over the rules considered.
 
     Same sets; unions and subset tests are single integer operations, which makes the two
     fixpoints several times faster than with Python sets. ``rules`` may pass the rules
-    reachable from ``root`` if the caller already has them.
+    reachable from ``root`` if the caller already has them. ``seed`` is FOLLOW(root): with it,
+    the FOLLOW sets of a sub-grammar can be computed on their own and united with those of the
+    rest (FOLLOW is the least solution of union constraints, so it is additive in its sources).
+    The cost depends on the rules considered, not on the size of the rule table.
     """
-    n = len(g.rules)
     if rules is None:
-        rules = reachable(g, root) if root is not None else list(range(n))
-    nullable = [False] * n
-    first = [0] * n
+        rules = reachable(g, root) if root is not None else list(range(len(g.rules)))
+    nullable = dict.fromkeys(rules, False)
+    first = dict.fromkeys(rules, 0)
 
     def seq_first(seq):
         out = 0
         for e in seq:
             kind = type(e)
             if kind is Ref:
-                f, null = first[e.rule], nullable[e.rule]
+                f, null = first.get(e.rule, 0), nullable.get(e.rule, False)
             elif kind is Lit:
                 f, null = 1 << e.data[0], False
             elif kind is Dispatch:
@@ -291,6 +294,9 @@ def first_follow_masks(g: Grammar, root: Optional[int] = None, rules: Optional[L
                 if null and not nullable[r]:
                     nullable[r] = changed = True
 
+    follow = dict.fromkeys(rules, 0)
+    if root is not None and root in follow:
+        follow[root] = seed
     # (target rule, source rule, constant part, add FOLLOW(source)?) for every reference
     edges = []
     for r in rules:
@@ -301,8 +307,8 @@ def first_follow_masks(g: Grammar, root: Optional[int] = None, rules: Optional[L
                 if targets:
                     f, null = seq_first(alt[i + 1:])
                     for t in targets:
-                        edges.append((t, r, f, null))
-    follow = [0] * n
+                        if t in follow:
+                            edges.append((t, r, f, null))
     changed = True
     while changed:
         changed = False
@@ -328,13 +334,15 @@ def first_follow(g: Grammar, root: Optional[int] = None):
     """
     first, follow, nullable = first_follow_masks(g, root)
     as_set: Dict[int, frozenset] = {}
+    n = len(g.rules)
 
     def conv(masks):
         out = []
-        for m in masks:
+        for r in range(n):
+            m = masks.get(r, 0)
             if m not in as_set:
                 as_set[m] = frozenset(mask_bytes(m))
             out.append(set(as_set[m]))
         return out
 
-    return conv(first), conv(follow), nullable
+    return conv(first), conv(follow), [nullable.get(r, False) for r in range(n)]
