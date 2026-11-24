@@ -315,11 +315,22 @@ not engine work: 51 ms with a normal heap, 0.9 ms after `gc.freeze()`. The bench
 and freeze before each timed cell, for every engine; the collector stays enabled. The first run is
 kept as `results/2026-11-24_first_run/` and the report states the number of affected requests.
 
+A review of the report draft then found that the harness charged the baselines for its own
+work. `GrammarEngine.compile_tool_calls` rebuilt `tool_call_schema(tools)` on every request (a deep
+copy and the conversion of the BFCL dialect, about 0.023 ms per tool, 0.72 ms at 32 tools), inside
+the timed region of XGrammar, llguidance and Stage 2, while the Stage 3 engines skip it through
+their per-tool cache. On a static set of 32 tools this was 0.72 of XGrammar's 0.92 ms. Tools are
+now converted once, before any timed region, and reach every engine in standard form; the
+evaluation was repeated in full (third run), and the second run is superseded.
+
 | | File | Change | Why |
 |---|---|---|---|
 | [new] | `scripts/run_final.sh` | every experiment of the final report as a named stage (mask microbenchmarks, request streams, ablations, threads, memory, profile, end to end, verification pass); a `.done_<stage>` marker per finished stage, so an interrupted run resumes; waits for a quiet machine before timing; `BEFORE=<checkout>` measures the pre-optimization engine with the current scripts | one command reproduces the report |
 | [mod] | `scripts/_bootstrap.py` | `TOOLGRAMMAR_ROOT` selects the checkout whose `toolgrammar` package is imported; `settle_gc()` = `gc.collect(); gc.freeze()` | measure an old commit with today's benchmark; keep full collections of unrelated objects out of the timings |
 | [mod] | `scripts/bench_mask.py`, `bench_compile.py`, `bench_e2e.py`, `profile_compile.py` | `settle_gc()` before each timed cell | full collections of unrelated objects stay out of the timings |
+| [mod] | `toolgrammar/workloads/tool_call.py` | `NormalizedTool` (a dict subclass), `normalize_tools()`; `normalize_tool()` returns an already normalized tool as is | a caller that normalizes once pays nothing afterwards, in every engine |
+| [mod] | `scripts/bench_compile.py`, `bench_mask.py` | tool lists are normalized when the stream or the trace set is built, outside the timed region (unchanged behaviour for older checkouts measured through `TOOLGRAMMAR_ROOT`) | no engine is charged for workload preparation |
+| [mod] | `scripts/run_final.sh` | stage `timed_calls`; the CPU stages run before the long end-to-end stages | |
 | [new] | `scripts/check_timed_calls.py` | times every grammar call of the request streams (compile, matcher construction, masks, accepts) and reports in which call the lazy engine builds its argument grammars | the stream benchmark times compile + masks only; this shows that no deferred work hides in the calls it does not time |
 | [new] | `scripts/make_tables.py` | reads a results directory and writes `reports/final/gen/tab_*.tex` and `gen/numbers.tex` (one TeX macro per number used in the text, including code size and the garbage-collection counts of the first run) | no number in the report is typed by hand |
 | [new] | `scripts/make_figures.py` | `stream_scaling` (three stream modes and the BFCL stream), `mask_latency` (two vocabularies, one-panel copies for a report column and the poster), `compile_breakdown`, `xgr_threads`, `e2e_step`, `bfcl_stream` | figures of the report and the poster |

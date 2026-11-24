@@ -41,6 +41,12 @@ from toolgrammar.workloads import load_bfcl, make_toolset
 from toolgrammar.workloads.instances import dumps, random_instance
 from toolgrammar.workloads.tool_call import normalize_tool
 
+try:
+    from toolgrammar.workloads.tool_call import normalize_tools
+except ImportError:      # checkouts before the final evaluation (TOOLGRAMMAR_ROOT): they normalize
+    def normalize_tools(tools):          # inside the engine on every request, as they always did
+        return tools
+
 
 EXTERNAL_ENGINES = getattr(_grammar, "EXTERNAL_ENGINES", frozenset())     # absent in older checkouts
 
@@ -68,7 +74,8 @@ def request_stream(n_tools, overlap, mode, n_requests, pool_size, complexity, se
         assert workload.startswith("bfcl:"), "native mode needs a bfcl workload"
         examples = bfcl_examples(workload.split(":", 1)[1])
         random.Random(seed).shuffle(examples)
-        yield from examples[:n_requests]
+        for tools in examples[:n_requests]:
+            yield normalize_tools(tools)
         return
     need = n_tools * n_requests if mode == "disjoint" else max(pool_size, n_tools)
     if workload == "synthetic":
@@ -78,6 +85,8 @@ def request_stream(n_tools, overlap, mode, n_requests, pool_size, complexity, se
         random.Random(seed).shuffle(pool)
         assert len(pool) >= need, f"{workload} has {len(pool)} distinct tools, {mode} needs {need}"
         pool = pool[:need]
+    # tools reach every engine in standard JSON Schema, converted once and outside the timed region
+    pool = normalize_tools(pool)
     for i in range(n_requests):
         if mode == "static":
             yield pool[:n_tools]

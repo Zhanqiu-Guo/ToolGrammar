@@ -45,10 +45,26 @@ def normalize_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
     return s
 
 
+class NormalizedTool(dict):
+    """A tool whose parameter schema is already standard JSON Schema (the result of
+    ``normalize_tool``). It is shared, not copied: treat it as read-only."""
+
+
 def normalize_tool(tool: Dict[str, Any]) -> Dict[str, Any]:
-    tool = copy.deepcopy(tool)
-    tool["parameters"] = normalize_schema(tool.get("parameters") or {"type": "object", "properties": {}})
-    return tool
+    """Standard-format copy of ``tool``. A tool that is already normalized is returned as is, so a
+    caller that normalizes its tools once pays nothing here afterwards."""
+    if isinstance(tool, NormalizedTool):
+        return tool
+    out = NormalizedTool(copy.deepcopy(tool))
+    out["parameters"] = normalize_schema(tool.get("parameters") or {"type": "object", "properties": {}})
+    return out
+
+
+def normalize_tools(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Normalize a tool list once. The benchmarks do this before any timed region: converting the
+    BFCL dialect is workload preparation, not work of a grammar engine, and an engine that
+    received raw tools would otherwise be charged for it on every request."""
+    return [normalize_tool(t) for t in tools]
 
 
 def tool_call_schema(tools: List[Dict[str, Any]]) -> Dict[str, Any]:

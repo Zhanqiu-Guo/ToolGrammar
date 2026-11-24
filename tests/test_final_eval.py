@@ -509,3 +509,24 @@ def test_lazy_follow_sets_are_those_of_the_whole_grammar(setup, ws):
     c2 = eng.compile_tool_calls(tools[::-1][:6] + [tools[3]])   # a new grammar over built and unbuilt tools
     lg = c2.payload
     check()
+
+
+def test_normalized_tools_are_shared_and_give_the_same_schema():
+    """The benchmarks normalize tools once, before timing. That must not change the schema any
+    engine compiles, and normalizing again must not copy."""
+    import json
+
+    from toolgrammar.workloads.tool_call import NormalizedTool, normalize_tool, normalize_tools
+
+    raw = [{"name": "f", "description": "d", "parameters": {"type": "dict", "properties": {
+        "x": {"type": "float", "description": "a number", "minimum": 0},
+        "tags": {"type": "list", "items": {"type": "str"}}}, "required": ["x"]}},
+        {"name": "g"}]
+    before = json.dumps(raw, sort_keys=True)
+    norm = normalize_tools(raw)
+    assert json.dumps(raw, sort_keys=True) == before                  # the input is not modified
+    assert all(isinstance(t, NormalizedTool) for t in norm)
+    assert normalize_tool(norm[0]) is norm[0] and normalize_tools(norm) == norm
+    assert norm[0]["parameters"]["properties"]["x"] == {"type": "number"}
+    assert tool_call_schema(norm) == tool_call_schema(raw)
+

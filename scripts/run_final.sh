@@ -143,6 +143,9 @@ stream_verify() {    # same streams, every mask compared with XGrammar (results 
   $PY scripts/bench_compile.py --tokenizer llama3 $REF --engines toolgrammar_cpp toolgrammar_cpp_eager --n-tools 4 32 \
       --overlap medium --complexity nested --mode dynamic disjoint --requests 6 --out "$OUT/stream_verify.jsonl"
 }
+timed_calls() {      # the same streams with every grammar call timed: what "compile + masks" leaves out
+  $PY scripts/check_timed_calls.py > "$OUT/timed_calls.txt"
+}
 
 # ---------------------------------------------------------------- memory on one basis
 memory() {
@@ -226,8 +229,8 @@ xgr_upstream() {     # upstream XGrammar with and without our thread-pool patch 
 }
 
 ALL="mask_json mask_tags mask_dispatch mask_python mask_external stream_main stream_grid stream_ablation stream_llama3
-     stream_bfcl stream_threads stream_xgr_main memory profile before e2e_hf e2e_minitorch step_profile stream_verify
-     mask_naive e2e_naive xgr_upstream"
+     stream_bfcl stream_threads stream_xgr_main timed_calls memory profile before stream_verify mask_naive
+     e2e_hf e2e_minitorch step_profile e2e_naive xgr_upstream"
 $PY - <<'EOF' > "$OUT/env.json"
 import json
 from toolgrammar.eval.sysinfo import system_info

@@ -33,6 +33,12 @@ import toolgrammar.grammar as _grammar
 from toolgrammar.grammar import TokenizerInfo, get_engine, parse_engine_spec
 from toolgrammar.grammar.tokenizer_info import TOKENIZERS
 from toolgrammar.workloads import tool_call_schema, undispatched_tool_call_schema
+
+try:
+    from toolgrammar.workloads.tool_call import normalize_tools
+except ImportError:      # checkouts before the final evaluation (TOOLGRAMMAR_ROOT)
+    def normalize_tools(tools):
+        return tools
 from toolgrammar.workloads.instances import random_tagged_text
 
 MARK = "@@bench_mask "          # prefix of the child's protocol lines on stdout
@@ -47,7 +53,7 @@ def load_tokenizer(tk):
 
 
 def load_traces(hf, info, spec, fmt, n, seed):
-    tools = load_tools(spec)
+    tools = normalize_tools(load_tools(spec))        # once, outside the timed compile
     if fmt == "tags":
         rng = random.Random(seed)
         traces = [hf.encode(random_tagged_text(tools, rng), add_special_tokens=False) + [info.stop_token_ids[0]]
