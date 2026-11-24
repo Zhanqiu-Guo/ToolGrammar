@@ -241,8 +241,8 @@ class CachedEngine(NaiveEngine):
     name = "cached"
 
     def __init__(self, tokenizer_info, precompute: bool = True, context_expansion: bool = True,
-                 any_whitespace: bool = False):
-        super().__init__(tokenizer_info, any_whitespace=any_whitespace)
+                 any_whitespace: bool = False, tag_any_whitespace: bool = True):
+        super().__init__(tokenizer_info, any_whitespace=any_whitespace, tag_any_whitespace=tag_any_whitespace)
         self.precompute = precompute
         self.context_expansion = context_expansion
         self.trie = get_trie(tokenizer_info)

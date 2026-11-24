@@ -216,3 +216,41 @@ Found in a code review. None of them changes the grammar of any benchmark worklo
 | [mod] | `README.md` | Tests: note which tests skip without `xgrammar`, the C++ core or the CUDA kernels | |
 | [mod] | `reports/midterm/main.tex`, `main.pdf` | review corrections: the `xgrammar` 0.2.8 baseline already includes XGrammar-2's TagDispatch, Earley parser and cross-grammar cache (it reuses part of the work across tool sets); XGrammar compiles multi-threaded, ours single-threaded; memory columns are not the same quantity; store hits come mostly from shared generic fragments and recurring tools; only mask microbenchmarks diff every mask; the demo e2e set is 4 queries run twice; captions' std bounds, ranges and rounding corrected; Table 1 gains the full ToolGrammar (JIT) row | the previous text overstated several comparisons. Also added: RQ → experiment mapping, bottleneck analysis, how we differ from XGrammar-2, limitations, like-for-like comparisons as remaining work |
 | [new] | `docs/HANDOFF.md`; `README.md` links it | what the 2026-10-29 review changed and why, verification, open items for the final | |
+
+## 11. Final evaluation: like-for-like baselines, decode-loop integration, instrumentation (2026-11-24)
+
+Benchmark and instrumentation work for the final report. No engine's masks change: the suite
+still requires bit-identical masks from the Python engines, the C++ core and XGrammar.
+
+### Fair comparisons
+| | File | Change | Why |
+|---|---|---|---|
+| [mod] | `toolgrammar/grammar/__init__.py` | engine specs `name@key=value,...` (`parse_engine_spec`), e.g. `xgrammar@max_threads=1`, `toolgrammar_cpp@widen_follow=false` | benchmark variants of an engine without one registry entry each |
+| [mod] | `toolgrammar/grammar/xgrammar_backend.py` | `max_threads` option (default: XGrammar's own default of 8) | our engines compile on one thread; XGrammar's default pool also turned out to be slower than one thread on warm caches (thread wake-up per parser state) |
+| [mod] | `toolgrammar/csrc/core.cpp`, `toolgrammar/grammar/cpp.py` | `memory_bytes` (estimated heap of the store: entries, interned frames and states, rules; plus grammar views) and `vocab_bytes` | `store_bytes` only counts token-id lists |
+| [new] | `scripts/bench_memory.py` | each engine and stream in a fresh process; reads `RssAnon` after engine construction and after the stream | one basis for all engines, XGrammar included |
+| [mod] | `toolgrammar/grammar/dispatch.py`, `cpp.py` | `_init_store()`: the C++ engine no longer builds the Python vocabulary trie | 37 MB of unused Python objects per engine |
+| [mod] | `toolgrammar/grammar/dispatch.py` | ablation switches `widen_follow=False` (exact FOLLOW keys) and `grammar_cache_size=0` | isolate the two reuse mechanisms |
+| [mod] | `scripts/bench_compile.py` | stream modes `disjoint` (no tool is ever seen twice) and `native` (the tool list of one BFCL example per request); `--workload bfcl:<category>`; per-request series; pool of at least twice the request size; `load1` and CPU calibration per row | separate fragment sharing from tool recurrence; real tool sets; 64 and 128 tools |
+| [new] | `toolgrammar/eval/sysinfo.py` | machine and software description, load average, CPU calibration | results come from a shared workstation: disturbed runs must be detectable |
+
+### Decode loop
+| | File | Change | Why |
+|---|---|---|---|
+| [mod] | `toolgrammar/csrc/core.cpp`, `toolgrammar/grammar/bitmask.py` | `apply_bitmask` (word-level, in place) and `masked_argmax` (greedy choice over allowed tokens only); NumPy stays the reference (`apply_bitmask_numpy`) | the NumPy apply (unpack 50K bits, boolean index) was most of the per-step grammar cost |
+| [mod] | `toolgrammar/csrc/core.cpp` | `Matcher::fill` / `accept` release the GIL | lets a worker thread compute the mask during the forward pass |
+| [mod] | `toolgrammar/decoding/generate.py` | `apply=` (`numpy` / `cpp` / `auto` / `argmax`), `overlap=` (mask of step t computed in a worker thread while the forward pass of step t runs; `mask_wait_s` is what the forward pass did not hide), `prefix_ids` (forced start of the output), `stop_fn`, `decode_tokens_per_s` (steps with a forward pass only) | CPU/GPU overlap as in XGrammar; throughput without the prefill token |
+| [mod] | `scripts/bench_e2e.py` | 8 distinct demo queries; `--format tags` with `--force-call`; `--apply`, `--overlap`, `--repeats`; per-phase step times, p50/p99/max of the grammar time per step | mid-term limitations (4 queries run twice, prefill token counted, no tag-mode end to end) |
+| [mod] | `toolgrammar/workloads/prompts.py`, `toolgrammar/eval/validate.py` | tag-format few-shot prompt; `validate_tagged_text` | tag-mode end to end |
+| [mod] | `toolgrammar/grammar/{naive,cached,cpp,dispatch}.py` | `tag_any_whitespace=False`: compact argument JSON inside structural tags | with XGrammar's any-whitespace tags greedy GPT-2 loops on newlines inside the arguments (same masks, same loop, for both engines) |
+
+### Profiling
+| | File | Change |
+|---|---|---|
+| [mod] | `toolgrammar/csrc/core.cpp` | classification counters: positions classified, trie nodes visited, parser steps, memo hits |
+| [mod] | `toolgrammar/grammar/cpp.py` | cumulative compile time per phase (`profile_schema_ms`, `profile_sync_ms`, `profile_follow_ms`, `profile_classify_ms`) |
+
+### Tests
+| | File | What |
+|---|---|---|
+| [new] | `tests/test_final_eval.py` | engine specs; XGrammar thread option keeps masks; switches keep masks bit-identical to XGrammar; C++ apply and masked argmax equal NumPy (sizes around word boundaries, padding bits set, ties); overlap and every apply mode give the same tokens; tagged-output validation; stream modes; memory accounting; compact tag grammar (Python = C++) |

@@ -50,7 +50,12 @@ class XGrammarEngine(GrammarEngine):
     name = "xgrammar"
 
     def __init__(self, tokenizer_info: TokenizerInfo, cache_enabled: bool = True,
-                 any_whitespace: bool = False):
+                 any_whitespace: bool = False, max_threads: int | None = None):
+        """``max_threads``: compile threads; ``None`` keeps XGrammar's own default (8 in 0.2.8).
+
+        Our engines compile on one thread, so like-for-like comparisons use ``max_threads=1``
+        (engine spec ``xgrammar@max_threads=1``).
+        """
         super().__init__(tokenizer_info)
         import xgrammar as xgr
 
@@ -61,7 +66,9 @@ class XGrammarEngine(GrammarEngine):
             vocab_size=tokenizer_info.vocab_size,
             stop_token_ids=tokenizer_info.stop_token_ids,
         )
-        self.compiler = xgr.GrammarCompiler(self.xgr_tokenizer_info, cache_enabled=cache_enabled)
+        threads = {} if max_threads is None else {"max_threads": int(max_threads)}
+        self.max_threads = max_threads
+        self.compiler = xgr.GrammarCompiler(self.xgr_tokenizer_info, cache_enabled=cache_enabled, **threads)
         self.any_whitespace = any_whitespace
 
     def compile_json_schema(self, schema: Schema) -> CompiledGrammar:

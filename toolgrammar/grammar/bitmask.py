@@ -46,11 +46,60 @@ def set_token(bitmask: np.ndarray, token_id: int, allowed: bool = True) -> None:
         bitmask[..., word] &= ~m
 
 
-def apply_bitmask_inplace(logits: np.ndarray, bitmask: np.ndarray) -> np.ndarray:
-    """Set logits of disallowed tokens to -inf. logits: (V,) or (B, V)."""
+def _core():
+    """The C++ core, or None when it is not built (``./compile_core.sh``)."""
+    try:
+        from toolgrammar import _core as core
+    except ImportError:
+        return None
+    return core
+
+
+def _fast_path(logits: np.ndarray, bitmask: np.ndarray) -> bool:
+    return (logits.ndim == 1 and bitmask.ndim == 1 and logits.dtype in (np.float32, np.float64)
+            and bitmask.dtype == np.int32 and logits.flags.c_contiguous and bitmask.flags.c_contiguous
+            and logits.flags.writeable)
+
+
+def apply_bitmask_numpy(logits: np.ndarray, bitmask: np.ndarray) -> np.ndarray:
+    """Reference implementation: unpack the bits to a bool array, then index."""
     allowed = bitmask_to_bool(bitmask, logits.shape[-1])
     logits[~allowed] = -np.inf
     return logits
+
+
+def apply_bitmask_inplace(logits: np.ndarray, bitmask: np.ndarray, backend: str = "auto") -> np.ndarray:
+    """Set logits of disallowed tokens to -inf. logits: (V,) or (B, V).
+
+    ``backend``: ``"numpy"`` (reference), ``"cpp"`` (word-level loop in the C++ core), or
+    ``"auto"`` (C++ when the core is built and the arrays qualify, else NumPy).
+    """
+    if backend != "numpy":
+        core = _core()
+        if core is not None and _fast_path(logits, bitmask):
+            core.apply_bitmask(logits, bitmask)
+            return logits
+        if backend == "cpp":
+            raise ValueError("C++ apply needs the built core and 1-D contiguous float32/float64 logits")
+    return apply_bitmask_numpy(logits, bitmask)
+
+
+def masked_argmax(logits: np.ndarray, bitmask: np.ndarray, backend: str = "auto") -> int:
+    """Greedy token under the mask: argmax over allowed tokens, lowest id on ties.
+
+    The C++ path reads only the logits of allowed tokens and writes nothing; the NumPy path
+    masks a copy. Returns -1 if no token is allowed.
+    """
+    if backend != "numpy":
+        core = _core()
+        if core is not None and _fast_path(logits, bitmask):
+            return int(core.masked_argmax(logits, bitmask))
+        if backend == "cpp":
+            raise ValueError("C++ masked argmax needs the built core and 1-D contiguous float32/float64 logits")
+    allowed = bitmask_to_bool(bitmask, logits.shape[-1])
+    if not allowed.any():
+        return -1
+    return int(np.argmax(np.where(allowed, logits, -np.inf)))
 
 
 def count_allowed(bitmask: np.ndarray, vocab_size: int) -> int:

@@ -20,8 +20,19 @@ def _brief(tool: Dict[str, Any]) -> str:
     return json.dumps({"name": tool["name"], "parameters": tool.get("parameters", {})})
 
 
-def tool_call_prompt(tools: List[Dict[str, Any]], query: str, few_shot: bool = True) -> str:
-    lines = [FEW_SHOT if few_shot else "", "Tools:\n"]
+FEW_SHOT_TAGS = (
+    "Tools:\n"
+    '{"name": "get_time", "parameters": {"type": "object", "properties": {"timezone": {"type": "string"}}}}\n'
+    "User: What time is it in Tokyo?\n"
+    'Assistant: Let me check. <function=get_time>{"timezone": "Asia/Tokyo"}</function>\n\n'
+)
+
+
+def tool_call_prompt(tools: List[Dict[str, Any]], query: str, few_shot: bool = True, format: str = "json") -> str:
+    """``format="json"``: the answer is one tool call. ``"tags"``: free text with
+    ``<function=NAME>{...}</function>`` calls (``toolgrammar.grammar.structural_tag``)."""
+    shot = (FEW_SHOT_TAGS if format == "tags" else FEW_SHOT) if few_shot else ""
+    lines = [shot, "Tools:\n"]
     lines += [_brief(t) + "\n" for t in tools]
-    lines.append(f"User: {query}\nCall:")
+    lines.append(f"User: {query}\n" + ("Assistant:" if format == "tags" else "Call:"))
     return "".join(lines)

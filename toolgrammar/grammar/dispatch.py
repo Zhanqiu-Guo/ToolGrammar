@@ -53,9 +53,9 @@ class SharedMaskCache(MaskCache):
 
     def __init__(self, parser: Parser, store: MaskStore, context_expansion: bool = True,
                  tool_of_rule: Optional[Dict[int, int]] = None,
-                 tool_rules: Optional[List[List[int]]] = None, policy: str = "jit"):
+                 tool_rules: Optional[List[List[int]]] = None, policy: str = "jit", widen_follow: bool = True):
         super().__init__(parser, store, context_expansion)
-        if self.follow is not None:
+        if self.follow is not None and widen_follow:
             self.follow = {r: (JSON_VALUE_FOLLOW if f <= JSON_VALUE_FOLLOW else f) for r, f in self.follow.items()}
         self.tool_of_rule = tool_of_rule or {}
         self.tool_rules = tool_rules or []
@@ -107,15 +107,21 @@ class ToolGrammarEngine(GrammarEngine):
     name = "toolgrammar"
 
     def __init__(self, tokenizer_info: TokenizerInfo, policy: str = "jit", context_expansion: bool = True,
-                 any_whitespace: bool = False, grammar_cache_size: int = 128):
+                 any_whitespace: bool = False, grammar_cache_size: int = 128, widen_follow: bool = True,
+                 tag_any_whitespace: bool = True):
+        """``widen_follow=False`` and ``grammar_cache_size=0`` are ablations: store entries keyed by
+        the exact FOLLOW set, and no whole-grammar cache. ``tag_any_whitespace=False`` writes the
+        argument JSON inside structural tags with compact separators (XGrammar's tags allow any
+        whitespace, which is the default here too)."""
         super().__init__(tokenizer_info)
+        self.tag_any_whitespace = tag_any_whitespace
         assert policy in ("jit", "eager", "lazy"), policy
         self.policy = policy
+        self.widen_follow = widen_follow
         self.context_expansion = context_expansion
         self.any_whitespace = any_whitespace
-        self.trie = get_trie(tokenizer_info)
         self.grammar = Grammar()                          # shared, content-addressed rule table
-        self.store = MaskStore(Parser(self.grammar, root=0), self.trie, self.vocab_size)
+        self._init_store()
         self._last: Optional[SharedMaskCache] = None
         self.compiles = 0
         # whole-grammar cache (like XGrammar's compiler cache): identical tool lists / schemas
@@ -123,6 +129,11 @@ class ToolGrammarEngine(GrammarEngine):
         self.grammar_cache: "OrderedDict[str, CompiledGrammar]" = OrderedDict()
         self.grammar_cache_size = grammar_cache_size
         self.grammar_cache_hits = 0
+
+    def _init_store(self) -> None:
+        """Engine-wide vocabulary trie and mask store (the C++ engine builds its own instead)."""
+        self.trie = get_trie(self.tokenizer_info)
+        self.store = MaskStore(Parser(self.grammar, root=0), self.trie, self.vocab_size)
 
     def _compiler(self) -> SchemaCompiler:
         return SchemaCompiler(self.grammar, any_whitespace=self.any_whitespace)
@@ -144,7 +155,7 @@ class ToolGrammarEngine(GrammarEngine):
 
     def _remember(self, key: str, compiled: CompiledGrammar) -> CompiledGrammar:
         self.grammar_cache[key] = compiled
-        if len(self.grammar_cache) > self.grammar_cache_size:
+        while len(self.grammar_cache) > self.grammar_cache_size:
             self.grammar_cache.popitem(last=False)          # LRU eviction (the shared store is kept)
         return compiled
 
@@ -188,7 +199,7 @@ class ToolGrammarEngine(GrammarEngine):
         hit = self._cached(key)
         if hit is not None:
             return CompiledGrammar(hit.payload, time.perf_counter() - t)
-        root, tag_rules, args_roots = build_tag_grammar(self.grammar, tools)
+        root, tag_rules, args_roots = build_tag_grammar(self.grammar, tools, any_whitespace=self.tag_any_whitespace)
         tool_rules = [reachable(self.grammar, a) for a in args_roots]
         tool_of_rule = {r: k for k, r in enumerate(tag_rules)}
         return self._remember(key, self._finish(root, tool_of_rule, tool_rules, t))
@@ -200,7 +211,8 @@ class ToolGrammarEngine(GrammarEngine):
     def _finish(self, root: int, tool_of_rule: Dict[int, int], tool_rules: List[List[int]], t0) -> CompiledGrammar:
         """Build this grammar's cache view and precompute per policy (overridden by the C++ engine)."""
         parser = Parser(self.grammar, root)
-        cache = SharedMaskCache(parser, self.store, self.context_expansion, tool_of_rule, tool_rules, self.policy)
+        cache = SharedMaskCache(parser, self.store, self.context_expansion, tool_of_rule, tool_rules, self.policy,
+                                self.widen_follow)
         if self.policy == "eager" or (self.policy == "jit" and not tool_rules):
             cache.precompute()
         elif self.policy == "jit":

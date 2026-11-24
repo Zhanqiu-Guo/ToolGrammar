@@ -138,9 +138,10 @@ class CppCachedEngine(CachedEngine):
     name = "cached_cpp"
 
     def __init__(self, tokenizer_info: TokenizerInfo, precompute: bool = True, context_expansion: bool = True,
-                 any_whitespace: bool = False):
+                 any_whitespace: bool = False, tag_any_whitespace: bool = True):
         GrammarEngine.__init__(self, tokenizer_info)
         self.any_whitespace = any_whitespace
+        self.tag_any_whitespace = tag_any_whitespace
         self.precompute = precompute
         self.context_expansion = context_expansion
         self.vocab = get_vocab(tokenizer_info)
@@ -172,11 +173,13 @@ class CppCachedEngine(CachedEngine):
         return CppMatcher(compiled.payload, self.vocab_size)
 
     def stats(self) -> Dict[str, Any]:
-        s = {"trie_nodes": self.vocab.n_nodes}
+        s = {"trie_nodes": self.vocab.n_nodes, "vocab_bytes": self.vocab.memory_bytes}
         if self._last is not None:
             s.update(self._last[0].stats())
             s.update(self._last[1].stats())
             s["cache_bytes"] = s.get("store_bytes")
+            # nothing is kept across compiles: what the engine holds is the last grammar
+            s["memory_bytes"] = s["store_memory_bytes"] + self._last[1].memory_bytes
         return s
 
 
@@ -187,34 +190,53 @@ class CppToolGrammarEngine(ToolGrammarEngine):
 
     def __init__(self, tokenizer_info: TokenizerInfo, **kw):
         super().__init__(tokenizer_info, **kw)
-        self.vocab = get_vocab(tokenizer_info)
+        self._last_view = None
+        self.profile: Dict[str, float] = {}      # cumulative compile time per phase (ms)
+
+    def _init_store(self) -> None:
+        # only the C++ vocabulary and store: the Python trie (tens of MB) is not needed here
+        self.vocab = get_vocab(self.tokenizer_info)
         self.cstore = _core().Store(self.vocab)
         self.sync = GrammarSync(self.grammar, self.cstore)
-        self._last_view = None
 
     def _finish(self, root: int, tool_of_rule: Dict[int, int], tool_rules: List[List[int]], t0) -> CompiledGrammar:
+        t1 = time.perf_counter()                 # schema -> IR (Python) is done
         self.sync.sync()
+        t2 = time.perf_counter()
         rules = reachable(self.grammar, root)
-        fids = follow_ids(self.cstore, self.grammar, root, rules, self.context_expansion, widen=True)
+        fids = follow_ids(self.cstore, self.grammar, root, rules, self.context_expansion, widen=self.widen_follow)
+        t3 = time.perf_counter()
         view = _core().View(self.cstore, root, fids, {int(k): int(v) for k, v in tool_of_rule.items()},
                             tool_rules, self.policy == "jit")
         if self.policy == "eager" or (self.policy == "jit" and not tool_rules):
             view.precompute(rules)
         elif self.policy == "jit":
             view.precompute(self._envelope_rules(rules, tool_rules))
+        t4 = time.perf_counter()
         self._last_view = view
         self.compiles += 1
+        # where compile time goes (profiling): Python schema compiler, rule sync to C++,
+        # FIRST/FOLLOW (Python), and classification of the positions not found in the store (C++)
+        for key, dt in (("schema_ms", t1 - t0), ("sync_ms", t2 - t1), ("follow_ms", t3 - t2), ("classify_ms", t4 - t3)):
+            self.profile[key] = self.profile.get(key, 0.0) + dt * 1e3
         return CompiledGrammar(view, time.perf_counter() - t0)
 
     def matcher(self, compiled: CompiledGrammar) -> GrammarMatcher:
         return CppMatcher(compiled.payload, self.vocab_size)
 
     def stats(self) -> Dict[str, Any]:
-        s = {"trie_nodes": self.vocab.n_nodes, "grammar_rules": len(self.grammar.rules),
+        s = {"trie_nodes": self.vocab.n_nodes, "vocab_bytes": self.vocab.memory_bytes,
+             "grammar_rules": len(self.grammar.rules),
              "compiles": self.compiles, "grammar_cache_hits": self.grammar_cache_hits}
         s.update(self.cstore.stats())
         if self._last_view is not None:
             s.update(self._last_view.stats())
+        # C++ heap the engine holds: the shared store plus every grammar view in the whole-grammar cache
+        views = {id(c.payload): c.payload for c in self.grammar_cache.values()}
+        if self._last_view is not None:
+            views[id(self._last_view)] = self._last_view
+        s["memory_bytes"] = s["store_memory_bytes"] + sum(v.memory_bytes for v in views.values())
+        s.update({"profile_" + k: v for k, v in self.profile.items()})
         return s
 
 

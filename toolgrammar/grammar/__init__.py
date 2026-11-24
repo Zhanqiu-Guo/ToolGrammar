@@ -1,5 +1,5 @@
 from .base import CompiledGrammar, GrammarEngine, GrammarMatcher
-from .bitmask import allocate_bitmask, apply_bitmask_inplace, bitmask_from_bool, bitmask_to_bool
+from .bitmask import allocate_bitmask, apply_bitmask_inplace, bitmask_from_bool, bitmask_to_bool, masked_argmax
 from .tokenizer_info import TokenizerInfo
 
 ENGINES = {
@@ -17,14 +17,44 @@ ENGINES = {
 }
 
 
-def get_engine(name: str, tokenizer_info: TokenizerInfo, **kwargs) -> GrammarEngine:
+def parse_engine_spec(spec: str):
+    """``name`` or ``name@key=value,key=value`` -> (name, kwargs).
+
+    Values are parsed as int, float, bool (``true`` / ``false``) or left as strings, so a
+    benchmark can select a variant of an engine without a registry entry of its own, e.g.
+    ``xgrammar@max_threads=1`` or ``toolgrammar_cpp@widen_follow=false``.
+    """
+    name, _, opts = spec.partition("@")
+    kwargs = {}
+    for item in filter(None, opts.split(",")):
+        key, sep, value = item.partition("=")
+        if not sep:
+            raise ValueError(f"engine option {item!r} in {spec!r} is not key=value")
+        low = value.lower()
+        if low in ("true", "false"):
+            kwargs[key] = low == "true"
+        else:
+            for cast in (int, float):
+                try:
+                    kwargs[key] = cast(value)
+                    break
+                except ValueError:
+                    pass
+            else:
+                kwargs[key] = value
+    return name, kwargs
+
+
+def get_engine(spec: str, tokenizer_info: TokenizerInfo, **kwargs) -> GrammarEngine:
     import importlib
 
+    name, spec_kwargs = parse_engine_spec(spec)
     module, cls = ENGINES[name].split(":")
-    return getattr(importlib.import_module(module), cls)(tokenizer_info, **kwargs)
+    return getattr(importlib.import_module(module), cls)(tokenizer_info, **{**spec_kwargs, **kwargs})
 
 
 __all__ = [
     "CompiledGrammar", "GrammarEngine", "GrammarMatcher", "TokenizerInfo", "ENGINES", "get_engine",
-    "allocate_bitmask", "apply_bitmask_inplace", "bitmask_from_bool", "bitmask_to_bool",
+    "parse_engine_spec",
+    "allocate_bitmask", "apply_bitmask_inplace", "bitmask_from_bool", "bitmask_to_bool", "masked_argmax",
 ]

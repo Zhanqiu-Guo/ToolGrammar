@@ -1,19 +1,29 @@
 """Stage 3 benchmark: grammar cost over a stream of requests (no model).
 
-Each request brings a tool set (``static``: the same set every time; ``dynamic``:
-a random subset of a larger tool pool), compiles it, then decodes one random
-valid tool call (replayed tokens). Engines are reused across requests, so
-cross-request caches count. Per request we record:
+Each request brings a tool set, compiles it, then decodes one random valid tool call (replayed
+tokens). Engines are reused across requests, so cross-request caches count. Tool sets per mode:
 
-* ``compile_ms``  - compile_tool_calls()
+* ``static``   - the same ``n`` tools in every request;
+* ``dynamic``  - ``n`` tools sampled from a pool, so tools recur across requests;
+* ``disjoint`` - ``n`` tools no earlier request has seen, so only fragments shared between
+                 *different* tools (and generic JSON fragments) can be reused;
+* ``native``   - BFCL only: each request uses the tool list of one BFCL example.
+
+Workloads: ``synthetic`` tool sets (``--complexity``, ``--overlap``) or the distinct tools of BFCL
+categories (``bfcl:multiple``, ``bfcl:live_multiple+multiple``, ...).
+
+Per request we record:
+
+* ``compile_ms``    - compile_tool_calls()
 * ``first_mask_ms`` - compile + first mask = grammar time before the first token can be sampled
-* ``total_ms``    - compile + every mask of the call (includes Stage 3 JIT work)
+* ``total_ms``      - compile + every mask of the call (includes Stage 3 JIT work)
 
-    python scripts/bench_compile.py --n-tools 1 4 16 32 --overlap low high --mode static dynamic \
-        --engines cached toolgrammar_eager toolgrammar xgrammar --out results/compile.jsonl
+    python scripts/bench_compile.py --n-tools 1 4 16 32 --overlap low high --mode static dynamic \\
+        --engines cached_cpp toolgrammar_cpp xgrammar xgrammar@max_threads=1 --out results/compile.jsonl
 """
 import _bootstrap  # noqa: F401
 import argparse
+import itertools
 import json
 import os
 import random
@@ -22,19 +32,56 @@ import time
 import numpy as np
 from transformers import AutoTokenizer
 
+from toolgrammar.eval.sysinfo import load_snapshot, system_info
 from toolgrammar.grammar import TokenizerInfo, allocate_bitmask, get_engine
 from toolgrammar.grammar.tokenizer_info import TOKENIZERS
-from toolgrammar.workloads import make_toolset, tool_call_schema
+from toolgrammar.workloads import load_bfcl, make_toolset
 from toolgrammar.workloads.instances import dumps, random_instance
 from toolgrammar.workloads.tool_call import normalize_tool
 
 
-def request_stream(n_tools, overlap, mode, n_requests, pool_size, complexity, seed):
-    pool = make_toolset(max(pool_size, n_tools), complexity, overlap, seed=seed)
+def bfcl_examples(categories):
+    """Tool lists of BFCL examples, in dataset order, for ``categories`` joined with ``+``."""
+    return [ex["function"] for cat in categories.split("+") for ex in load_bfcl(cat)]
+
+
+def bfcl_pool(categories):
+    """Distinct BFCL tools (first definition of each name), in dataset order."""
+    seen, pool = set(), []
+    for tools in bfcl_examples(categories):
+        for tool in tools:
+            if tool["name"] not in seen:
+                seen.add(tool["name"])
+                pool.append(tool)
+    return pool
+
+
+def request_stream(n_tools, overlap, mode, n_requests, pool_size, complexity, seed, workload="synthetic"):
+    """Yield the tool list of each request."""
     rng = random.Random(seed + 1)
-    fixed = pool[:n_tools]
-    for _ in range(n_requests):
-        yield list(fixed) if mode == "static" else rng.sample(pool, n_tools)
+    if mode == "native":
+        assert workload.startswith("bfcl:"), "native mode needs a bfcl workload"
+        examples = bfcl_examples(workload.split(":", 1)[1])
+        random.Random(seed).shuffle(examples)
+        yield from examples[:n_requests]
+        return
+    need = n_tools * n_requests if mode == "disjoint" else max(pool_size, n_tools)
+    if workload == "synthetic":
+        pool = make_toolset(need, complexity, overlap, seed=seed)
+    else:
+        pool = bfcl_pool(workload.split(":", 1)[1])
+        random.Random(seed).shuffle(pool)
+        assert len(pool) >= need, f"{workload} has {len(pool)} distinct tools, {mode} needs {need}"
+        pool = pool[:need]
+    for i in range(n_requests):
+        if mode == "static":
+            yield pool[:n_tools]
+        elif mode == "dynamic":
+            yield rng.sample(pool, n_tools)
+        elif mode == "disjoint":
+            yield pool[i * n_tools:(i + 1) * n_tools]
+        else:
+            raise ValueError(mode)
 
 
 def run_request(engine, tok, info, tools, rng):
@@ -53,19 +100,67 @@ def run_request(engine, tok, info, tools, rng):
         masks.append(time.perf_counter() - s)
         assert m.accept_token(t)
     return {"compile_ms": (t1 - t0) * 1e3, "first_mask_ms": (t1 - t0 + masks[0]) * 1e3,
-            "total_ms": (t1 - t0 + sum(masks)) * 1e3, "steps": len(trace)}
+            "total_ms": (t1 - t0 + sum(masks)) * 1e3, "steps": len(trace),
+            "max_mask_ms": max(masks) * 1e3, "n_tools": len(tools)}
+
+
+def run_stream(name, tok, info, tokenizer, stream_args, n_requests):
+    """One fresh engine (cold start) over one request stream -> result row."""
+    n, overlap, mode, complexity, seed, pool, workload = stream_args
+    before = load_snapshot()
+    engine = get_engine(name, info)
+    rng = random.Random(seed)
+    reqs, snaps = [], []
+    for tools in request_stream(n, overlap, mode, n_requests, pool, complexity, seed, workload):
+        reqs.append(run_request(engine, tok, info, tools, rng))
+        st = engine.stats()
+        snaps.append((st.get("store_lookups"), st.get("store_built"), st.get("grammar_cache_hits")))
+    cold, warm = reqs[0], reqs[1:]
+    shared = name.startswith("toolgrammar")      # engines with an engine-wide store
+    # store hit rate over warm requests: positions served without classification
+    hit = float("nan")
+    if shared and snaps[-1][0] is not None and len(snaps) > 1 and snaps[-1][0] > snaps[0][0]:
+        hit = 1 - (snaps[-1][1] - snaps[0][1]) / (snaps[-1][0] - snaps[0][0])
+    agg = lambda k: float(np.mean([r[k] for r in warm])) if warm else float("nan")
+    med = lambda k: float(np.median([r[k] for r in warm])) if warm else float("nan")
+    st = engine.stats()
+    row = {"engine": name, "tokenizer": tokenizer, "workload": workload, "mode": mode, "overlap": overlap,
+           "complexity": complexity, "seed": seed, "pool": pool,
+           "n_tools": n if mode != "native" else float(np.mean([r["n_tools"] for r in reqs])),
+           "requests": len(reqs), "warm_store_hit_rate": hit,
+           "warm_grammar_cache_hit_rate": ((snaps[-1][2] - snaps[0][2]) / (len(snaps) - 1)
+                                           if shared and len(snaps) > 1 else float("nan")),
+           "cold_compile_ms": cold["compile_ms"], "cold_first_mask_ms": cold["first_mask_ms"],
+           "cold_total_ms": cold["total_ms"],
+           "warm_compile_ms": agg("compile_ms"), "warm_first_mask_ms": agg("first_mask_ms"),
+           "warm_total_ms": agg("total_ms"), "warm_first_mask_ms_median": med("first_mask_ms"),
+           "warm_total_ms_median": med("total_ms"), "warm_max_mask_ms": agg("max_mask_ms"),
+           "store_entries": st.get("store_entries", st.get("cache_positions")),
+           "store_bytes": st.get("store_bytes", st.get("cache_bytes", st.get("cache_size_bytes"))),
+           "memory_bytes": st.get("memory_bytes"),
+           # per-request series (request order), for curves over the stream
+           "req_first_mask_ms": [round(r["first_mask_ms"], 3) for r in reqs],
+           "req_total_ms": [round(r["total_ms"], 3) for r in reqs],
+           "req_store_lookups": [s[0] for s in snaps] if shared else None,
+           "req_store_built": [s[1] for s in snaps] if shared else None,
+           "load1": before["load1"], "calib_ms": before["calib_ms"]}
+    return row
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--tokenizer", default="gpt2")
-    p.add_argument("--engines", nargs="+", default=["cached", "toolgrammar_eager", "toolgrammar", "xgrammar"])
+    p.add_argument("--engines", nargs="+", default=["cached", "toolgrammar_eager", "toolgrammar", "xgrammar"],
+                   help="engine specs, e.g. toolgrammar_cpp xgrammar@max_threads=1")
+    p.add_argument("--workload", default="synthetic", help="synthetic | bfcl:<category>[+<category>...]")
     p.add_argument("--n-tools", nargs="+", type=int, default=[1, 4, 16, 32])
     p.add_argument("--overlap", nargs="+", default=["low", "high"])
-    p.add_argument("--mode", nargs="+", default=["static", "dynamic"])
+    p.add_argument("--mode", nargs="+", default=["static", "dynamic"],
+                   choices=["static", "dynamic", "disjoint", "native"])
     p.add_argument("--complexity", nargs="+", default=["nested"])
     p.add_argument("--requests", type=int, default=10)
-    p.add_argument("--pool", type=int, default=64, help="tool pool size for dynamic tool sets")
+    p.add_argument("--pool", type=int, default=64,
+                   help="tool pool size for dynamic tool sets (at least twice --n-tools is used)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--repeats", type=int, default=1, help="repeat with seeds seed, seed+1, ...")
     p.add_argument("--out", default=None)
@@ -73,45 +168,35 @@ def main():
 
     tok = AutoTokenizer.from_pretrained(TOKENIZERS.get(args.tokenizer, args.tokenizer))
     info = TokenizerInfo.from_huggingface(tok)
-    rows = []
-    import itertools
-    for rep_i, mode, complexity, overlap, n in itertools.product(range(args.repeats), args.mode, args.complexity,
-                                                                 args.overlap, args.n_tools):
-                seed = args.seed + rep_i
-                for name in args.engines:
-                    engine = get_engine(name, info)              # fresh engine: cold start per config
-                    rng = random.Random(seed)
-                    reqs, snaps = [], []
-                    for tools in request_stream(n, overlap, mode, args.requests, args.pool, complexity, seed):
-                        reqs.append(run_request(engine, tok, info, tools, rng))
-                        st = engine.stats()
-                        snaps.append((st.get("store_lookups"), st.get("store_built"), st.get("grammar_cache_hits")))
-                    cold, warm = reqs[0], reqs[1:]
-                    # store hit rate over warm requests: positions served without classification
-                    hit = float("nan")
-                    shared = name.startswith("toolgrammar")      # engines with an engine-wide store
-                    if shared and snaps[-1][0] is not None and len(snaps) > 1 and snaps[-1][0] > snaps[0][0]:
-                        hit = 1 - (snaps[-1][1] - snaps[0][1]) / (snaps[-1][0] - snaps[0][0])
-                    agg = lambda k: float(np.mean([r[k] for r in warm])) if warm else float("nan")
-                    st = engine.stats()
-                    row = {"engine": name, "tokenizer": args.tokenizer, "mode": mode, "overlap": overlap,
-                           "complexity": complexity, "rep": rep_i, "seed": seed,
-                           "n_tools": n, "requests": len(reqs), "warm_store_hit_rate": hit,
-                           "warm_grammar_cache_hit_rate": ((snaps[-1][2] - snaps[0][2]) / (len(snaps) - 1)
-                                                           if shared and len(snaps) > 1 else float("nan")),
-                           "cold_compile_ms": cold["compile_ms"], "cold_first_mask_ms": cold["first_mask_ms"],
-                           "cold_total_ms": cold["total_ms"],
-                           "warm_compile_ms": agg("compile_ms"), "warm_first_mask_ms": agg("first_mask_ms"),
-                           "warm_total_ms": agg("total_ms"),
-                           "store_entries": st.get("store_entries", st.get("cache_positions")),
-                           "store_bytes": st.get("store_bytes", st.get("cache_bytes", st.get("cache_size_bytes")))}
-                    rows.append(row)
-                    print(json.dumps({k: (round(v, 1) if isinstance(v, float) else v) for k, v in row.items()}), flush=True)
+    env = system_info()
+    print(json.dumps({"env": env}), flush=True)
+    synthetic = args.workload == "synthetic"
+    grid = itertools.product(range(args.repeats), args.mode, args.complexity if synthetic else ["-"],
+                             args.overlap if synthetic else ["-"], args.n_tools)
+    out = None
     if args.out:
         os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
-        with open(args.out, "a") as f:
-            for r in rows:
-                f.write(json.dumps(r) + "\n")
+        out = open(args.out, "a")
+    seen_native = set()
+    for rep_i, mode, complexity, overlap, n in grid:
+        if mode == "native":                 # tool-set size comes from the data: run once per repeat
+            if rep_i in seen_native:
+                continue
+            seen_native.add(rep_i)
+        seed = args.seed + rep_i
+        pool = max(args.pool, 2 * n)
+        for name in args.engines:
+            row = run_stream(name, tok, info, args.tokenizer, (n, overlap, mode, complexity, seed, pool, args.workload),
+                             args.requests)
+            row.update({"rep": rep_i, "commit": env["commit"], "xgrammar_version": env["xgrammar"]})
+            short = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in row.items()
+                     if not k.startswith("req_")}
+            print(json.dumps(short), flush=True)
+            if out:
+                out.write(json.dumps(row) + "\n")
+                out.flush()
+    if out:
+        out.close()
 
 
 if __name__ == "__main__":

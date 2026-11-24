@@ -21,6 +21,7 @@
 #include <bitset>
 #include <chrono>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -88,6 +89,15 @@ struct VecHash {
     return h;
   }
 };
+
+// Heap-size estimates for the memory accounting in stats() (capacity of vectors; node + bucket
+// array of hash tables). They cover the C++ side only; the Python grammar IR is not included.
+template <class T>
+static size_t vec_bytes(const std::vector<T>& v) { return v.capacity() * sizeof(T); }
+template <class M>
+static size_t map_bytes(const M& m) {
+  return m.size() * (sizeof(typename M::value_type) + 2 * sizeof(void*)) + m.bucket_count() * sizeof(void*);
+}
 
 // lead byte -> (need, lo, hi, bits)
 static const std::array<std::array<int32_t, 4>, 256>& utf8_leads() {
@@ -167,6 +177,13 @@ class Vocab {
   std::vector<int32_t> order_;
   std::vector<uint32_t> universe_;
   size_t n_nodes() const { return nodes_.size(); }
+  size_t memory_bytes() const {
+    size_t b = vec_bytes(tokens_) + vec_bytes(stop_) + vec_bytes(is_stop_) + vec_bytes(matchable_) +
+               vec_bytes(nodes_) + vec_bytes(order_) + vec_bytes(universe_);
+    for (auto& t : tokens_) b += t.capacity() > 15 ? t.capacity() + 1 : 0;  // beyond the small-string buffer
+    for (auto& n : nodes_) b += vec_bytes(n.children) + vec_bytes(n.tokens);
+    return b;
+  }
 };
 
 // --------------------------------------------------------------------------------- Store
@@ -176,6 +193,7 @@ struct Entry {
   std::vector<int32_t> ctx;  // context-dependent token ids
   int32_t n_accepted;
   size_t nbytes() const { return (ids.size() + ctx.size()) * sizeof(int32_t); }
+  size_t heap_bytes() const { return vec_bytes(ids) + vec_bytes(ctx); }
 };
 struct PosKey {
   int32_t rule, alt, pos, follow;
@@ -424,9 +442,11 @@ class Store {
     std::unordered_map<int64_t, int32_t> memo;
     struct Item { int32_t node, state; bool ctx_seen; };
     std::vector<Item> stack{{0, start, false}};
+    n_classified_++;
     while (!stack.empty()) {
       Item it = stack.back();
       stack.pop_back();
+      n_nodes_visited_++;
       const TrieNode& nd = vc.nodes_[it.node];
       accepted.insert(accepted.end(), nd.tokens.begin(), nd.tokens.end());
       bool has_ctx = has(it.state, CTX);
@@ -435,8 +455,8 @@ class Store {
         int64_t mk = (int64_t(it.state) << 8) | b;
         auto m = memo.find(mk);
         int32_t nxt;
-        if (m != memo.end()) nxt = m->second;
-        else { nxt = step(it.state, b); memo.emplace(mk, nxt); }
+        if (m != memo.end()) { nxt = m->second; n_memo_hits_++; }
+        else { nxt = step(it.state, b); memo.emplace(mk, nxt); n_steps_++; }
         if (nxt) stack.push_back({child, nxt, ctx_child});
         else if (ctx_child) ctx_ranges.push_back({vc.nodes_[child].lo, vc.nodes_[child].hi});
       }
@@ -459,17 +479,44 @@ class Store {
     return e;
   }
 
+  // Estimated heap bytes of everything the store owns: mask entries, the interned parser
+  // frames and states, and the synced grammar rules.
+  size_t memory_bytes() const {
+    size_t b = map_bytes(entries_) + vec_bytes(frames_) + map_bytes(frame_ids_) + vec_bytes(states_) +
+               map_bytes(state_ids_) + vec_bytes(rules_) + vec_bytes(autos_) + vec_bytes(follows_) +
+               map_bytes(follow_ids_);
+    for (auto& kv : entries_) b += kv.second.heap_bytes();
+    for (auto& v : states_) b += 2 * vec_bytes(v);  // also the copy used as the key of state_ids_
+    for (auto& kv : follow_ids_) b += kv.first.capacity();
+    for (auto& a : autos_) b += vec_bytes(a.delta) + vec_bytes(a.final_);
+    for (auto& rule : rules_) {
+      b += vec_bytes(rule);
+      for (auto& seq : rule) {
+        b += vec_bytes(seq);
+        for (auto& e : seq) b += (e.lit.capacity() > 15 ? e.lit.capacity() + 1 : 0) + vec_bytes(e.ranges) + vec_bytes(e.targets);
+      }
+    }
+    return b;
+  }
+
   py::dict stats() const {
     size_t bytes = 0;
     for (auto& kv : entries_) bytes += kv.second.nbytes();
     py::dict d;
     d["store_entries"] = entries_.size();
+    d["store_memory_bytes"] = memory_bytes();
     d["store_bytes"] = bytes;
     d["store_build_ms"] = build_s_ * 1e3;
     d["store_lookups"] = n_lookups_;
     d["store_built"] = n_built_;
     d["frames"] = frames_.size();
     d["states"] = states_.size();
+    // classification work counters (profiling): positions classified, trie nodes visited,
+    // parser steps taken, and steps answered by the per-classification memo
+    d["classified"] = n_classified_;
+    d["classify_nodes"] = n_nodes_visited_;
+    d["classify_steps"] = n_steps_;
+    d["classify_memo_hits"] = n_memo_hits_;
     return d;
   }
 
@@ -485,6 +532,7 @@ class Store {
   std::unordered_map<std::string, int32_t> follow_ids_;
   double build_s_ = 0;
   int64_t n_built_ = 0, n_lookups_ = 0;
+  int64_t n_classified_ = 0, n_nodes_visited_ = 0, n_steps_ = 0, n_memo_hits_ = 0;
 };
 
 // --------------------------------------------------------------------------------- View
@@ -543,6 +591,13 @@ class View {
     return -1;
   }
 
+  size_t memory_bytes() const {
+    size_t b = sizeof(View) + vec_bytes(follow_) + map_bytes(tool_of_rule_) + vec_bytes(tool_rules_) +
+               map_bytes(warmed_) + map_bytes(local_);
+    for (auto& r : tool_rules_) b += vec_bytes(r);
+    return b;
+  }
+
   py::dict stats() const {
     py::dict d;
     d["new_entries"] = new_entries_;
@@ -575,13 +630,20 @@ class Matcher {
     terminated_ = false;
   }
 
+  // The GIL is released while the mask is computed, so the decode loop can run this in a
+  // worker thread next to the model's forward pass. The store is not thread-safe: at most one
+  // thread may use the matchers and views of an engine at a time.
   void fill(py::array_t<int32_t, py::array::c_style> bitmask) {
+    uint32_t* m = reinterpret_cast<uint32_t*>(bitmask.mutable_data());
+    if (bitmask.size() < view_->store_->vocab_->words) throw std::runtime_error("bitmask too small");
+    py::gil_scoped_release release;
+    fill_words(m);
+  }
+
+  void fill_words(uint32_t* m) {
     Store& st = *view_->store_;
     const Vocab& vc = *st.vocab_;
-    auto buf = bitmask.mutable_unchecked();
-    uint32_t* m = reinterpret_cast<uint32_t*>(bitmask.mutable_data());
     int32_t words = vc.words;
-    if (bitmask.size() < words) throw std::runtime_error("bitmask too small");
     std::fill(m, m + words, 0u);
     if (terminated_) return;
     std::vector<uint32_t> tmp;
@@ -609,7 +671,6 @@ class Matcher {
       }
     }
     if (can_stop) for (int32_t s : vc.stop_) m[s >> 5] |= 1u << (s & 31);
-    (void)buf;
   }
 
   bool accept(int32_t token) {
@@ -650,14 +711,72 @@ class Matcher {
   int64_t ctx_checked_ = 0;
 };
 
+// ------------------------------------------------------------------- bitmask application
+// Bits of word w that mark disallowed tokens among the first V tokens (padding bits ignored).
+static inline uint32_t disallowed_bits(const uint32_t* m, int64_t w, int64_t V) {
+  uint32_t bits = ~m[w];
+  int64_t rem = V - w * 32;
+  return rem >= 32 ? bits : bits & ((1u << rem) - 1u);
+}
+
+// logits[t] = -inf for every token t whose bit is 0. Works a word at a time: a word that
+// allows all 32 tokens is skipped, one that allows none is filled in a single loop.
+template <class F>
+static void apply_bitmask(py::array_t<F, py::array::c_style> logits, py::array_t<int32_t, py::array::c_style> bitmask) {
+  if (logits.ndim() != 1) throw std::runtime_error("logits must be 1-D");
+  F* z = logits.mutable_data();
+  const uint32_t* m = reinterpret_cast<const uint32_t*>(bitmask.data());
+  int64_t V = logits.size(), words = (V + 31) / 32;
+  if (bitmask.size() < words) throw std::runtime_error("bitmask too small");
+  const F ninf = -std::numeric_limits<F>::infinity();
+  for (int64_t w = 0; w < words; ++w) {
+    uint32_t bits = disallowed_bits(m, w, V);
+    if (!bits) continue;
+    F* zw = z + w * 32;
+    if (bits == 0xFFFFFFFFu) {
+      for (int b = 0; b < 32; ++b) zw[b] = ninf;
+    } else {
+      for (; bits; bits &= bits - 1) zw[__builtin_ctz(bits)] = ninf;
+    }
+  }
+}
+
+// Greedy choice under the mask without writing the masked logits: argmax over the allowed
+// tokens only, lowest id on ties (as numpy.argmax of the masked array). Returns -1 if no
+// token is allowed.
+template <class F>
+static int64_t masked_argmax(py::array_t<F, py::array::c_style> logits, py::array_t<int32_t, py::array::c_style> bitmask) {
+  if (logits.ndim() != 1) throw std::runtime_error("logits must be 1-D");
+  const F* z = logits.data();
+  const uint32_t* m = reinterpret_cast<const uint32_t*>(bitmask.data());
+  int64_t V = logits.size(), words = (V + 31) / 32;
+  if (bitmask.size() < words) throw std::runtime_error("bitmask too small");
+  int64_t best = -1;
+  for (int64_t w = 0; w < words; ++w) {
+    uint32_t bits = ~disallowed_bits(m, w, V);
+    int64_t rem = V - w * 32;
+    if (rem < 32) bits &= (1u << rem) - 1u;
+    for (; bits; bits &= bits - 1) {
+      int64_t t = w * 32 + __builtin_ctz(bits);
+      if (best < 0 || z[t] > z[best]) best = t;
+    }
+  }
+  return best;
+}
+
 }  // namespace tg
 
 PYBIND11_MODULE(_core, m) {
   using namespace tg;
   m.doc() = "ToolGrammar C++ core (parser, token-mask cache, matcher)";
+  m.def("apply_bitmask", &apply_bitmask<float>, py::arg("logits").noconvert(), py::arg("bitmask").noconvert());
+  m.def("apply_bitmask", &apply_bitmask<double>, py::arg("logits").noconvert(), py::arg("bitmask").noconvert());
+  m.def("masked_argmax", &masked_argmax<float>, py::arg("logits").noconvert(), py::arg("bitmask").noconvert());
+  m.def("masked_argmax", &masked_argmax<double>, py::arg("logits").noconvert(), py::arg("bitmask").noconvert());
   py::class_<Vocab, std::shared_ptr<Vocab>>(m, "Vocab")
       .def(py::init<const std::vector<py::bytes>&, const std::vector<int32_t>&, const std::vector<int32_t>&>())
       .def_property_readonly("n_nodes", &Vocab::n_nodes)
+      .def_property_readonly("memory_bytes", &Vocab::memory_bytes)
       .def_readonly("vocab_size", &Vocab::V);
   py::class_<Store, std::shared_ptr<Store>>(m, "Store")
       .def(py::init<std::shared_ptr<Vocab>>())
@@ -669,11 +788,12 @@ PYBIND11_MODULE(_core, m) {
       .def(py::init<std::shared_ptr<Store>, int32_t, const std::vector<int32_t>&,
                     const std::unordered_map<int32_t, int32_t>&, const std::vector<std::vector<int32_t>>&, bool>())
       .def("precompute", &View::precompute, py::call_guard<py::gil_scoped_release>())
+      .def_property_readonly("memory_bytes", &View::memory_bytes)
       .def("stats", &View::stats);
   py::class_<Matcher>(m, "Matcher")
       .def(py::init<std::shared_ptr<View>>())
       .def("fill", &Matcher::fill)
-      .def("accept", &Matcher::accept)
+      .def("accept", &Matcher::accept, py::call_guard<py::gil_scoped_release>())
       .def("reset", &Matcher::reset)
       .def("rollback", &Matcher::rollback)
       .def("terminated", &Matcher::terminated)

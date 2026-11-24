@@ -93,9 +93,12 @@ class NaiveMatcher(GrammarMatcher):
 class NaiveEngine(GrammarEngine):
     name = "naive"
 
-    def __init__(self, tokenizer_info: TokenizerInfo, any_whitespace: bool = False):
+    def __init__(self, tokenizer_info: TokenizerInfo, any_whitespace: bool = False, tag_any_whitespace: bool = True):
+        """``tag_any_whitespace``: whitespace mode of the argument JSON inside structural tags.
+        True is XGrammar's structural-tag format; False uses the compact separators of JSON mode."""
         super().__init__(tokenizer_info)
         self.any_whitespace = any_whitespace
+        self.tag_any_whitespace = tag_any_whitespace
 
     def compile_json_schema(self, schema: Schema) -> CompiledGrammar:
         import json
@@ -112,7 +115,7 @@ class NaiveEngine(GrammarEngine):
 
         t = time.perf_counter()
         g = Grammar()
-        g.root = build_tag_grammar(g, tools)[0]
+        g.root = build_tag_grammar(g, tools, any_whitespace=self.tag_any_whitespace)[0]
         return CompiledGrammar(Parser(g), time.perf_counter() - t)
 
     def matcher(self, compiled: CompiledGrammar) -> GrammarMatcher:
