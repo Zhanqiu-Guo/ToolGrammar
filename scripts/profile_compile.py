@@ -7,7 +7,7 @@ classifier (positions, trie nodes, parser steps) so the cost per unit of work is
 
     python scripts/profile_compile.py --n-tools 32 --mode dynamic --engines toolgrammar_cpp toolgrammar_cpp_eager
 """
-import _bootstrap  # noqa: F401
+import _bootstrap
 import argparse
 import json
 import os
@@ -26,6 +26,7 @@ COUNTERS = ("classified", "classify_nodes", "classify_steps", "classify_memo_hit
 
 
 def profile_stream(name, tok, info, tokenizer, args, seed):
+    _bootstrap.settle_gc()
     engine = get_engine(name, info)
     start = dict(engine.stats())              # work done at construction (prewarm) is not a request's
     rng = random.Random(seed)

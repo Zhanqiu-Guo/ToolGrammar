@@ -8,7 +8,7 @@ grammar overhead per decode step, a per-phase breakdown of the step, and the sch
     python scripts/bench_e2e.py --format tags --engines none toolgrammar_cpp xgrammar      # free text + tagged calls
     python scripts/bench_e2e.py --model hf --apply argmax --overlap --engines toolgrammar_cpp
 """
-import _bootstrap  # noqa: F401
+import _bootstrap
 import argparse
 import json
 import os
@@ -58,6 +58,7 @@ def compile_for(engine, tools, args):
 
 
 def run_engine(name, model, tok, info, reqs, args):
+    _bootstrap.settle_gc()
     engine = get_engine(name, info) if name != "none" else None
     res_list, valid, with_call, calls, compile_s, samples = [], 0, 0, 0, 0.0, []
     for tools, query in reqs:

@@ -21,7 +21,7 @@ Per request we record:
     python scripts/bench_compile.py --n-tools 1 4 16 32 --overlap low high --mode static dynamic \\
         --engines cached_cpp toolgrammar_cpp xgrammar xgrammar@max_threads=1 --out results/compile.jsonl
 """
-import _bootstrap  # noqa: F401
+import _bootstrap
 import argparse
 import itertools
 import json
@@ -34,11 +34,15 @@ from transformers import AutoTokenizer
 
 from toolgrammar.eval.replay import replay
 from toolgrammar.eval.sysinfo import load_snapshot, system_info
-from toolgrammar.grammar import EXTERNAL_ENGINES, TokenizerInfo, allocate_bitmask, get_engine
+import toolgrammar.grammar as _grammar
+from toolgrammar.grammar import TokenizerInfo, allocate_bitmask, get_engine
 from toolgrammar.grammar.tokenizer_info import TOKENIZERS
 from toolgrammar.workloads import load_bfcl, make_toolset
 from toolgrammar.workloads.instances import dumps, random_instance
 from toolgrammar.workloads.tool_call import normalize_tool
+
+
+EXTERNAL_ENGINES = getattr(_grammar, "EXTERNAL_ENGINES", frozenset())     # absent in older checkouts
 
 
 def bfcl_examples(categories):
@@ -121,6 +125,7 @@ def run_request(engine, tok, info, tools, rng, ref=None):
 def run_stream(name, tok, info, tokenizer, stream_args, n_requests, ref=None):
     """One fresh engine (cold start) over one request stream -> result row."""
     n, overlap, mode, complexity, seed, pool, workload = stream_args
+    _bootstrap.settle_gc()
     before = load_snapshot()
     engine = get_engine(name, info)
     rng = random.Random(seed)

@@ -168,21 +168,20 @@ profile() {
 # ---------------------------------------------------------------- before the compile-time optimizations
 before() {
   [ -n "${BEFORE:-}" ] || { echo "BEFORE not set"; return 0; }
-  here="$PWD"
-  ( cd "$BEFORE" || exit 1
-    $PY scripts/bench_compile.py --tokenizer gpt2 --engines cached_cpp toolgrammar_cpp_eager toolgrammar_cpp --n-tools 1 4 16 32 64 128 \
-        --overlap medium --complexity nested --mode static dynamic disjoint --repeats "$REPEATS" --out "$here/$OUT/before_stream_main.jsonl"
-    $PY scripts/bench_compile.py --tokenizer llama3 --engines cached_cpp toolgrammar_cpp_eager toolgrammar_cpp --n-tools 4 32 \
-        --overlap medium --complexity nested --mode static dynamic disjoint --repeats "$REPEATS" --out "$here/$OUT/before_stream_llama3.jsonl"
-    $PY scripts/bench_mask.py --engines cached_cpp toolgrammar_cpp toolgrammar_cpp_eager --check-against $XG1 \
-        --tokenizers gpt2 llama3 --tools $MASK_TOOLS --traces 20 --repeats "$REPEATS" --out "$here/$OUT/before_mask_json.jsonl"
-    # the profiler was written later: run a copy inside the old checkout, so it imports the old engine
-    cp "$here/scripts/profile_compile.py" scripts/profile_compile.py
-    for mode in static dynamic disjoint; do
-      $PY scripts/profile_compile.py --n-tools 32 --mode $mode --engines toolgrammar_cpp toolgrammar_cpp_eager \
-          --repeats "$REPEATS" --out "$here/$OUT/before_profile.jsonl"
-    done
-    git describe --always > "$here/$OUT/before_commit.txt" )
+  # the benchmark scripts of this version, importing the engine of the old checkout
+  export TOOLGRAMMAR_ROOT="$BEFORE"
+  $PY scripts/bench_compile.py --tokenizer gpt2 --engines cached_cpp toolgrammar_cpp_eager toolgrammar_cpp --n-tools 1 4 16 32 64 128 \
+      --overlap medium --complexity nested --mode static dynamic disjoint --repeats "$REPEATS" --out "$OUT/before_stream_main.jsonl"
+  $PY scripts/bench_compile.py --tokenizer llama3 --engines cached_cpp toolgrammar_cpp_eager toolgrammar_cpp --n-tools 4 32 \
+      --overlap medium --complexity nested --mode static dynamic disjoint --repeats "$REPEATS" --out "$OUT/before_stream_llama3.jsonl"
+  $PY scripts/bench_mask.py --engines cached_cpp toolgrammar_cpp toolgrammar_cpp_eager --check-against $XG1 \
+      --tokenizers gpt2 llama3 --tools $MASK_TOOLS --traces 20 --repeats "$REPEATS" --out "$OUT/before_mask_json.jsonl"
+  for mode in static dynamic disjoint; do
+    $PY scripts/profile_compile.py --n-tools 32 --mode $mode --engines toolgrammar_cpp toolgrammar_cpp_eager \
+        --repeats "$REPEATS" --out "$OUT/before_profile.jsonl"
+  done
+  unset TOOLGRAMMAR_ROOT
+  git -C "$BEFORE" describe --always > "$OUT/before_commit.txt"
   # every "before" row must come from the old code
   old=$(cat "$OUT/before_commit.txt")
   for f in before_stream_main before_stream_llama3 before_profile; do

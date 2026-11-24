@@ -14,7 +14,7 @@ cell whose engine construction + compile takes longer than S seconds, or whose p
 ``--memory-limit-gb``, is killed and recorded as a row with ``"status": "timeout"`` / ``"oom"``
 (``"error"`` if the cell raised or crashed) and the run continues.
 """
-import _bootstrap  # noqa: F401
+import _bootstrap
 import argparse
 import json
 import os
@@ -29,12 +29,16 @@ from transformers import AutoTokenizer
 
 from toolgrammar.cli_common import load_tools
 from toolgrammar.eval.replay import ReplayStats, make_traces, replay
-from toolgrammar.grammar import EXTERNAL_ENGINES, TokenizerInfo, get_engine, parse_engine_spec
+import toolgrammar.grammar as _grammar
+from toolgrammar.grammar import TokenizerInfo, get_engine, parse_engine_spec
 from toolgrammar.grammar.tokenizer_info import TOKENIZERS
 from toolgrammar.workloads import tool_call_schema, undispatched_tool_call_schema
 from toolgrammar.workloads.instances import random_tagged_text
 
 MARK = "@@bench_mask "          # prefix of the child's protocol lines on stdout
+
+
+EXTERNAL_ENGINES = getattr(_grammar, "EXTERNAL_ENGINES", frozenset())     # absent in older checkouts
 
 
 def load_tokenizer(tk):
@@ -58,6 +62,7 @@ def run_cell(name, info, tools, traces, fmt, ref=None, on_compiled=None):
     external = parse_engine_spec(name)[0] in EXTERNAL_ENGINES
     if external and ref is not None:
         raise ValueError(f"{name}: an external engine's masks cannot be diffed against a reference (--check-against)")
+    _bootstrap.settle_gc()
     engine = get_engine(name, info)
     if fmt == "tags":
         compile = lambda e: e.compile_tool_tags(tools)
