@@ -369,7 +369,9 @@ three engines need \scaleDynamicOneTwentyEightTg, \scaleDynamicOneTwentyEightXgr
 \scaleDynamicOneTwentyEightLlg\ms{}. When every tool of every request is new, \sys{} still
 needs only \scaleDisjointThirtyTwoTg\ms{} at 32 tools, because it compiles the argument
 grammar of the one tool that is called. The first request on a fresh engine reaches its first
-mask after \coldThirtyTwoTg\ms{}, against \coldThirtyTwoXgr\ms{} for XGrammar. With a static
+mask after \coldThirtyTwoTg\ms{}, against \coldThirtyTwoXgr\ms{} for XGrammar. The price of
+laziness is one slow step per call. The slowest mask of a request takes \maxMaskTg\ms{} on
+average, against \maxMaskEager\ms{} when everything is classified at compile time. With a static
 tool set all engines serve a request from a cache of whole grammars, and \sys{} and XGrammar
 are close, at \scaleStaticThirtyTwoTg{} and \scaleStaticThirtyTwoXgr\ms{}.
 
@@ -491,10 +493,15 @@ Table~\ref{tab:ablation} turns one mechanism off at a time. Lazy tool grammars m
 when tools are new. Without them a request of new tools costs \ablnolazyDisjoint\ms{} instead
 of \ablfullDisjoint\ms. They have a price on a static tool set, where the engine without them
 is faster, \ablnolazyStatic{} against \ablfullStatic\ms, because each tool is still built at
-its first call. The cache of whole grammars is what serves a static tool set, and without it
-such a request costs \ablnogrammarcacheStatic\ms. Without the string prewarm the worst mask of
-a request grows from \ablfullMaxMask{} to \ablnoprewarmMaxMask\ms. Without any sharing, which
-is the Stage 2 engine, every request pays \ablstagetwoDynamic\ms.
+its first call. FOLLOW widening is the second largest effect. Without it the string and number
+entries are classified again for every distinct FOLLOW set, and a request of new tools costs
+\ablnowidenDisjoint\ms. The string prewarm only concerns a fresh engine, whose first request
+costs \ablnoprewarmCold\ms{} without it and \ablfullCold\ms{} with it. The two caches of
+compiled work matter less than we expected once tools are lazy. Without the cache of compiled
+tools a dynamic request costs \ablnotoolcacheDynamic\ms{} instead of \ablfullDynamic\ms,
+and without the cache of whole grammars a static request costs \ablnogrammarcacheStatic\ms{}
+instead of \ablfullStatic\ms, because rebuilding the envelope of a known tool is cheap.
+Without any sharing, which is the Stage 2 engine, every request pays \ablstagetwoDynamic\ms.
 
 \begin{table}[t]
 \centering\small
@@ -513,13 +520,16 @@ Engine & static & dyn. & disj. & cold & max \\
 \end{table}
 
 \subsection{Sources of Reuse}
-The mid-term report attributed the hits of the mask store to shared fragments. The disjoint
-streams show that this was only partly right. When no tool recurs, few positions are served
-from the store, because most positions of a tool are the bytes of its own property names.
-The fragments that different tools do share are the string and number rules. They are few,
-but they are the expensive ones, which is why widening changes the time and not the number of
-entries. The reuse that decides the grammar time of a request is the recurrence of whole
-tools, and the cache of compiled tools is the mechanism that exploits it.
+The mid-term report attributed the hits of the mask store to fragments shared between tools.
+The disjoint streams show that this was only partly right. For the engine that compiles every
+tool, \hitDynamic\% of the positions of a warm request are served from the store when tools
+recur, and \hitDisjoint\% when no tool recurs, because most positions of a tool are the bytes
+of its own property names. Raising the share of common fragments from low to high changes the
+hit rate of disjoint requests from \hitDisjointLow\% to \hitDisjointHigh\%. The fragments
+that different tools do share are mainly the string and number rules. They are few, but they
+are the expensive ones, which is why widening changes the time much more than the number of
+entries. The reuse that decides the grammar time of a request is the recurrence of whole tools,
+and the caches keyed by tool are the mechanisms that exploit it.
 
 \subsection{Thread Sensitivity of XGrammar}
 \begin{figure}[t]
@@ -536,8 +546,9 @@ one task per parser state, and each submission wakes a worker thread. When the m
 is served from the cross-grammar cache, waking the worker costs more than the work. A
 stand-alone test of the pool confirms this without any grammar code. We wrote a patch that lets
 each worker claim states from a shared counter, so that a worker is woken once per
-compilation. As shown in Figure~\ref{fig:threads}, the patched compiler is no longer slower
-with more threads, and its masks are unchanged. We prepared the patch as a pull request for
+compilation. As shown in Figure~\ref{fig:threads}, a warm compile with 8 threads takes
+\abBaseWarmEight\ms{} on the development branch and \abFixWarmEight\ms{} with the patch, and
+the patched compiler is no longer slower with more threads. Its masks are unchanged. We prepared the patch as a pull request for
 the upstream project. All comparisons in this report use XGrammar at its best thread setting,
 so they do not depend on this defect. The effect is strongest on our machine, which runs
 Linux in a virtual machine where waking a thread is expensive.
@@ -563,11 +574,14 @@ Engine & init & MB & stat. & dyn. & 128 & BFCL \\
 \end{table}
 The mid-term report claimed a much smaller cache than XGrammar. That comparison counted only
 our lists of token ids against the whole compiler cache of XGrammar. Table~\ref{tab:memory}
-measures all engines in the same way. \sys{} is not smaller. Over the BFCL stream it grows by
-\memtgBfcl\,MB and XGrammar by \memxgrBfcl\,MB. Most of our memory is not masks but the tables
-that intern parser frames and states, and the store never evicts, so it grows with the number
-of distinct tools an engine has seen. The engine also pays \memtgInit\ms{} at construction for
-its vocabulary trie and the string prewarm, against \memxgrInit\ms{} for XGrammar.
+measures all engines in the same way. Over the BFCL stream \sys{} grows by \memtgBfcl\,MB and
+XGrammar by \memxgrBfcl\,MB, so the two are of the same order. Most of our memory is not
+masks but the tables that intern parser frames and states and the per-entry overhead of the
+store. The store never evicts, so it grows with the number of distinct tools an engine has
+seen. llguidance keeps no cache at all and does not grow, but its tokenizer structures take
+\memllgEngine\,MB and \memllgInitMs\ms{} to build. Our engine pays \memtgInit\ms{} at
+construction for its vocabulary trie and the string prewarm, against \memxgrInit\ms{} for
+XGrammar.
 
 \subsection{Bottleneck Analysis of the Decode Step}
 A decode step of GPT-2 with a KV cache multiplies one vector with about 124M weights, which is

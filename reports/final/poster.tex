@@ -1,0 +1,183 @@
+%%%%%%%% 11-868 final project poster (A0 landscape). Numbers and figures are generated:
+% gen/numbers.tex and figs/ come from scripts/make_tables.py and scripts/make_figures.py.
+\documentclass[25pt, a0paper, landscape, margin=0mm, innermargin=18mm, blockverticalspace=14mm,
+  colspace=16mm, subcolspace=8mm]{tikzposter}
+
+\usepackage[T1]{fontenc}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{textcomp}
+\usepackage{listings}
+\usepackage{enumitem}
+\setlist{leftmargin=1.2em, itemsep=0.35em, topsep=0.3em}
+
+\newcommand{\sys}{\textsc{ToolGrammar}}
+\newcommand{\us}{\,\textmu s}
+\newcommand{\ms}{\,ms}
+\newcommand{\x}{$\times$}
+\input{gen/numbers}
+
+% colours shared with the figures
+\definecolor{tgblue}{HTML}{2a78d6}
+\definecolor{xgorange}{HTML}{eb6834}
+\definecolor{ink}{HTML}{0b0b0b}
+\definecolor{muted}{HTML}{52514e}
+\definecolor{paper}{HTML}{fcfcfb}
+\definecolor{rule}{HTML}{d9d8d2}
+
+\definecolorstyle{tg}{}{
+  \colorlet{backgroundcolor}{paper}
+  \colorlet{framecolor}{paper}
+  \colorlet{titlefgcolor}{ink}
+  \colorlet{titlebgcolor}{paper}
+  \colorlet{blocktitlebgcolor}{paper}
+  \colorlet{blocktitlefgcolor}{tgblue}
+  \colorlet{blockbodybgcolor}{paper}
+  \colorlet{blockbodyfgcolor}{ink}
+  \colorlet{innerblocktitlebgcolor}{paper}
+  \colorlet{innerblocktitlefgcolor}{ink}
+  \colorlet{innerblockbodybgcolor}{paper}
+  \colorlet{innerblockbodyfgcolor}{ink}
+  \colorlet{notefgcolor}{ink}
+  \colorlet{notebgcolor}{paper}
+  \colorlet{noteframecolor}{rule}
+}
+\defineblockstyle{plain}{titlewidthscale=1, bodywidthscale=1, titleleft, titleoffsetx=0pt, titleoffsety=0pt,
+  bodyoffsetx=0pt, bodyoffsety=0pt, bodyverticalshift=0pt, roundedcorners=0, linewidth=0pt,
+  titleinnersep=6mm, bodyinnersep=6mm}{
+  \draw[rule, line width=1.2pt] ([yshift=-1mm]blocktitle.south west) -- ([yshift=-1mm]blocktitle.south east);
+}
+\definetitlestyle{plaintitle}{width=\paperwidth, roundedcorners=0, linewidth=0pt, innersep=14mm,
+  titletotopverticalspace=0mm, titletoblockverticalspace=10mm}{
+  \draw[tgblue, line width=6pt] ([yshift=-2mm]\titleposleft, \titleposbottom) -- ([yshift=-2mm]\titleposright, \titleposbottom);
+}
+\usecolorstyle{tg}
+\usebackgroundstyle{Empty}
+\usetitlestyle{plaintitle}
+\useblockstyle{plain}
+
+\lstset{basicstyle=\ttfamily\small, columns=fullflexible, keepspaces=true, showstringspaces=false, upquote=true,
+  frame=single, framerule=0.6pt, rulecolor=\color{rule}, xleftmargin=3mm, xrightmargin=3mm, aboveskip=4mm, belowskip=2mm}
+
+% a headline number with its meaning
+\newcommand{\stat}[2]{\begin{minipage}[t]{0.31\linewidth}\raggedright
+  {\fontsize{70}{74}\selectfont\bfseries\color{tgblue}#1}\\[2mm]{\normalsize\color{muted}#2}\end{minipage}}
+
+\title{\parbox{0.92\linewidth}{\raggedright \sys{}: Efficient Grammar-Constrained Decoding for Schema-Valid Tool Calling in MiniTorch}}
+\author{Boyao Wang \quad Zhanqiu Guo}
+\institute{Machine Learning Department, Carnegie Mellon University \quad\textbar\quad 11-868 Large Language Model Systems, Fall 2026}
+\titlegraphic{}
+
+\begin{document}
+\maketitle[titletextscale=0.9]
+
+\begin{columns}
+%% ------------------------------------------------------------------------------------ column 1
+\column{0.27}
+\block{Tool Calls Need a Grammar, and the Grammar Has a Cost}{
+An agent acts through tool calls such as
+\texttt{\{"name": "get\_weather", "arguments": \{...\}\}}. Each call must follow the JSON Schema of
+its tool. Grammar-constrained decoding guarantees this. At every step an engine masks the tokens
+that would break the grammar.
+
+\medskip
+This guarantee has two costs.
+\begin{itemize}
+\item A \textbf{mask at every decoding step}. Checking every token of the vocabulary takes
+  \naiveGMeanMs\ms{} per step for GPT-2, longer than a forward pass.
+\item A \textbf{grammar compilation for every request}. An agent sends its tool list with each
+  request, and the list changes.
+\end{itemize}
+}
+
+\block{What We Built}{
+\sys{} is a constrained decoding engine for a MiniTorch GPT-2, with a Python reference and a
+C++ core.
+\begin{itemize}
+\item It reimplements the token mask cache of XGrammar and the dispatch and just-in-time ideas of
+  XGrammar-2. Its masks are \textbf{bit-identical} to XGrammar 0.2.8 on \verifiedMaskSteps{} replayed
+  steps and \verifiedStreamSteps{} steps of request streams.
+\item Grammar rules are \textbf{named by the content} of the sub-schema they encode, so shared
+  fragments are compiled once.
+\item A \textbf{tool is compiled once per engine} and found again by the text of its definition.
+\item The argument grammar of a tool is \textbf{built when a call first enters it}.
+\end{itemize}
+}
+
+\block{Lazy Tool Grammars}{
+A call names one tool, so a request gets this grammar, in which \texttt{args\_k} has no body yet.
+\begin{lstlisting}
+root     ::= head choice
+head     ::= "{\"name\": "
+choice   ::= branch_1 | ... | branch_n
+branch_k ::= "\"<name_k>\"" tail_k
+tail_k   ::= ", \"arguments\": " args_k "}"
+\end{lstlisting}
+When the parser first needs \texttt{args\_k}, the C++ core raises an exception before it commits
+anything. The Python layer compiles that tool and repeats the step. The cost of a request follows
+the tools that are \emph{called}, not the tools that are \emph{offered}.
+}
+
+%% ------------------------------------------------------------------------------------ column 2
+\column{0.46}
+\block{Grammar Time per Request}{
+\stat{\scaleDynamicThirtyTwoTg\ms}{per request with 32 tools that change between requests.
+  XGrammar 0.2.8 needs \scaleDynamicThirtyTwoXgr\ms{} and llguidance \scaleDynamicThirtyTwoLlg\ms.}\hfill
+\stat{\ratioDynamicOneTwentyEightXgr\x}{less grammar time than XGrammar with 128 tools per request, and
+  \ratioDynamicOneTwentyEightLlg\x{} less than llguidance.}\hfill
+\stat{\ratioBfclXgr\x}{less than XGrammar on \bfclRequests{} real BFCL requests, where tool sets are
+  small and recur.}
+
+\vspace{10mm}
+\includegraphics[width=\linewidth]{figs/stream_scaling.pdf}
+
+\smallskip
+{\normalsize\color{muted} Compilation plus all masks of one call, for the GPT-2 vocabulary. XGrammar is
+shown at its best thread setting for every point.}
+}
+
+\block{Where the Time Went}{
+\includegraphics[width=\linewidth]{figs/compile_breakdown.pdf}
+
+\smallskip
+We profiled before optimizing. Most of a warm request was the schema compiler and the FOLLOW
+computation in Python, not the classification in C++. On new tools the classifier tried all 256
+first bytes at every position. A cache of compiled tools, FOLLOW sets on integers and a first-byte
+filter removed these costs, and lazy tool grammars removed the compilation of tools that are never
+called.
+}
+
+%% ------------------------------------------------------------------------------------ column 3
+\column{0.27}
+\block{Masks Stay Cheap}{
+\includegraphics[width=\linewidth]{figs/mask_latency_poster.pdf}
+
+\smallskip
+A cached mask takes about a microsecond. The slow steps of \sys{} are the ones that build the
+argument grammar of a tool. In a decode loop they run in parallel with the forward pass.
+With the PyTorch GPT-2 the grammar costs \etoetgoverlapHfShare\% of a step.
+}
+
+\block{A Defect Found in XGrammar}{
+\includegraphics[width=0.9\linewidth]{figs/xgr_threads.pdf}
+
+\smallskip
+With its default of 8 compile threads, XGrammar was slower than with one thread on warm caches.
+Its compiler wakes a worker thread for every parser state. We wrote a patch that wakes each
+worker once and prepared it for the upstream project.
+}
+
+\block{What We Learned}{
+\begin{itemize}
+\item The cost of constrained tool calling is the grammar work of a request, not the mask.
+\item That work was bookkeeping. The schema compiler, the FOLLOW sets and the wake-up of threads
+  cost more than the classification they served.
+\item Lazy grammars lose on small static tool sets, and our memory is close to that of XGrammar,
+  not below it.
+\end{itemize}
+}
+\end{columns}
+\end{document}

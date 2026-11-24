@@ -238,9 +238,9 @@ def table_e2e(run, num):
             ("\\sys{} (Python)", "toolgrammar", "numpy", False, "tgpy"),
             ("\\sys{}", "toolgrammar_cpp", "numpy", False, "tg"), ("XGrammar 0.2.8", XG1, "numpy", False, "xgr"),
             ("\\sys{}, C++ apply", "toolgrammar_cpp", "cpp", False, "tgcpp"),
-            ("\\sys{}, masked argmax", "toolgrammar_cpp", "argmax", False, "tgargmax"),
-            ("\\sys{}, argmax + overlap", "toolgrammar_cpp", "argmax", True, "tgoverlap"),
-            ("XGrammar, argmax + overlap", XG1, "argmax", True, "xgroverlap")]
+            ("\\sys{}, argmax", "toolgrammar_cpp", "argmax", False, "tgargmax"),
+            ("\\sys{}, argmax, overlap", "toolgrammar_cpp", "argmax", True, "tgoverlap"),
+            ("XGrammar, argmax, overlap", XG1, "argmax", True, "xgroverlap")]
     data = {m: load(run, f"e2e_{m}.jsonl") for m in ("hf", "minitorch")}
     for label, eng, apply, overlap, key in spec:
         cells = []
@@ -304,6 +304,21 @@ def extra_numbers(run, num):
                     vals = [r.get(k) for r in rows if r.get(k) is not None]
                     if vals:
                         num.add(f"prof{tag}{ename}{pname}{kname}", float(np.mean(vals)))
+    # store hit rates of the engine that compiles every tool's grammar (rates over all positions of a request)
+    main = [r for r in load(run, "stream_main.jsonl") if r["tokenizer"] == "gpt2"]
+    grid = load(run, "stream_grid.jsonl")
+    for mode in ("dynamic", "disjoint"):
+        num.add(f"hit{mode.capitalize()}", 100 * stats(sel(main, engine=NOLAZY, mode=mode, n_tools=32), "warm_store_hit_rate")[0], 0)
+    for ov in ("low", "high"):
+        rows = sel(grid, engine=NOLAZY, mode="disjoint", n_tools=32, complexity="nested", overlap=ov)
+        num.add(f"hitDisjoint{ov.capitalize()}", 100 * stats(rows, "warm_store_hit_rate")[0], 0)
+        num.add(f"timeDisjoint{ov.capitalize()}", stats(rows, "warm_total_ms")[0])
+    for eng, ename in (("toolgrammar_cpp", "Tg"), (NOLAZY, "Nolazy"), ("toolgrammar_cpp_eager", "Eager"), (XG1, "Xgr")):
+        num.add(f"maxMask{ename}", stats(sel(main, engine=eng, mode="dynamic", n_tools=32), "warm_max_mask_ms")[0])
+    mem = load(run, "memory.jsonl")
+    llg = sel(mem, engine="llguidance", tokenizer="gpt2")
+    if llg:
+        num.add("memllgInitMs", stats(llg, "engine_init_ms")[0])
     verify = load(run, "stream_verify.jsonl")
     if verify:
         num.add("verifiedStreamSteps", sum(r["checked_steps"] for r in verify), text=f"{sum(r['checked_steps'] for r in verify):,}".replace(",", "{,}"))

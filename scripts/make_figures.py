@@ -149,6 +149,31 @@ def fig_mask_latency(run, out, tools="bfcl:multiple:32"):
     save(fig, out, "mask_latency")
 
 
+def fig_mask_latency_poster(run, out, tools="bfcl:multiple:32", tk="gpt2"):
+    """One-panel version of the latency distribution for a poster column."""
+    rows = [r for r in load(run, "mask_json.jsonl") + load(run, "mask_external.jsonl")
+            if r.get("tools") == tools and r.get("mask_us_pcts") and r.get("status", "ok") == "ok" and r["tokenizer"] == tk]
+    if not rows:
+        return
+    series = ["outlines", "llguidance", "xgrammar@max_threads=1", "toolgrammar_cpp_eager", "toolgrammar_cpp"]
+    fig, ax = plt.subplots(figsize=(3.6, 2.5))
+    pct = np.arange(101)
+    for eng in series:
+        curves = [r["mask_us_pcts"] for r in rows if r["engine"] == eng]
+        if not curves:
+            continue
+        label, color, _, ls = STYLE["xgrammar" if eng.startswith("xgrammar") else eng]
+        ax.plot(np.mean(curves, axis=0)[1:100], pct[1:100], color=color, linestyle=ls, label=label)
+    ax.set_xscale("log")
+    ax.set_xlabel("Time of one mask (µs), GPT-2 vocabulary")
+    ax.set_ylabel("Percentile of decoding steps")
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+    ax.set_yticks([1, 25, 50, 75, 99])
+    handles, labels = ax.get_legend_handles_labels()
+    ax.legend(handles[::-1], labels[::-1], loc="lower right")
+    save(fig, out, "mask_latency_poster")
+
+
 # ------------------------------------------------------------------ where compile time goes, before / after
 PHASES = [("schema_ms", "Schema compiler (Python)", ORANGE), ("follow_ms", "FIRST/FOLLOW (Python)", YELLOW),
           ("sync_ms", "Rule sync", MAGENTA), ("classify_ms", "Classification at compile time (C++)", BLUE),
@@ -310,8 +335,8 @@ def main():
     args = p.parse_args()
     out = args.out or os.path.join(args.run, "figs")
     setup_style()
-    for fig in (fig_stream_scaling, fig_mask_latency, fig_compile_breakdown, fig_xgr_threads, fig_e2e_step,
-                fig_bfcl_stream):
+    for fig in (fig_stream_scaling, fig_mask_latency, fig_mask_latency_poster, fig_compile_breakdown, fig_xgr_threads,
+                fig_e2e_step, fig_bfcl_stream):
         fig(args.run, out)
 
 
