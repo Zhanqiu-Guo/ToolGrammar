@@ -1,0 +1,72 @@
+\begin{thebibliography}{9}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Dong et~al.(2025)Dong, Ruan, Cai, Lai, Xu, Zhao, and Chen]{xgrammar}
+Dong, Y., Ruan, C.~F., Cai, Y., Lai, R., Xu, Z., Zhao, Y., and Chen, T.
+\newblock {XGrammar}: Flexible and efficient structured generation engine for
+  large language models.
+\newblock In \emph{Proceedings of Machine Learning and Systems}, volume~7.
+  MLSys, 2025.
+\newblock URL \url{https://arxiv.org/abs/2411.15100}.
+
+\bibitem[Gat(2026)]{lmfe}
+Gat, N.
+\newblock lm-format-enforcer: Enforce the output format of language models.
+\newblock \url{https://github.com/noamgat/lm-format-enforcer}, 2026.
+\newblock Open-source implementation, version 0.11.3.
+
+\bibitem[Grattafiori et~al.(2024)]{llama3}
+Grattafiori, A. et~al.
+\newblock The {Llama} 3 herd of models.
+\newblock \emph{arXiv preprint arXiv:2407.21783}, 2024.
+\newblock URL \url{https://arxiv.org/abs/2407.21783}.
+
+\bibitem[{Guidance AI}(2026)]{llguidance}
+{Guidance AI}.
+\newblock llguidance: Super-fast structured outputs.
+\newblock \url{https://github.com/guidance-ai/llguidance}, 2026.
+\newblock Open-source implementation, version 1.9.1.
+
+\bibitem[Li et~al.(2026)Li, Dong, Wang, Xu, Jiang, and Chen]{xgrammar2}
+Li, L., Dong, Y., Wang, G., Xu, Z., Jiang, A., and Chen, T.
+\newblock {XGrammar-2}: Dynamic and efficient structured generation engine for
+  agentic {LLMs}.
+\newblock In \emph{Proceedings of the ACM Conference on AI and Agentic
+  Systems}, pp.\  1009--1022. Association for Computing Machinery, 2026.
+\newblock \doi{10.1145/3786335.3813124}.
+\newblock URL \url{https://arxiv.org/abs/2601.04426}.
+
+\bibitem[{MLC-AI}(2026)]{xgrammarcode}
+{MLC-AI}.
+\newblock {XGrammar}: Fast, flexible and portable structured generation.
+\newblock \url{https://github.com/mlc-ai/xgrammar}, 2026.
+\newblock Open-source implementation.
+
+\bibitem[Patil et~al.(2025)Patil, Mao, Yan, Ji, Suresh, Stoica, and
+  Gonzalez]{bfcl}
+Patil, S.~G., Mao, H., Yan, F., Ji, C. C.-J., Suresh, V., Stoica, I., and
+  Gonzalez, J.~E.
+\newblock The {Berkeley} function calling leaderboard ({BFCL}): From tool use
+  to agentic evaluation of large language models.
+\newblock In \emph{Proceedings of the 42nd International Conference on Machine
+  Learning}, volume 267 of \emph{Proceedings of Machine Learning Research},
+  pp.\  48371--48392. PMLR, 2025.
+\newblock URL \url{https://proceedings.mlr.press/v267/patil25a.html}.
+
+\bibitem[Radford et~al.(2019)Radford, Wu, Child, Luan, Amodei, and
+  Sutskever]{gpt2}
+Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., and Sutskever, I.
+\newblock Language models are unsupervised multitask learners.
+\newblock Technical report, OpenAI, 2019.
+
+\bibitem[Willard \& Louf(2023)Willard and Louf]{outlines}
+Willard, B.~T. and Louf, R.
+\newblock Efficient guided generation for large language models.
+\newblock \emph{arXiv preprint arXiv:2307.09702}, 2023.
+\newblock URL \url{https://arxiv.org/abs/2307.09702}.
+
+\end{thebibliography}

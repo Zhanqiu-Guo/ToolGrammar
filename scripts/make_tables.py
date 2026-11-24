@@ -115,10 +115,10 @@ def table_mask(run, num, tools="bfcl:multiple:32"):
 
 
 # ------------------------------------------------------------------ Table: request streams
-STREAM_ROWS = [("Stage 2 (C++)", "cached_cpp", "stagetwo"), ("\\sys{}, no JIT", "toolgrammar_cpp_eager", "tgeager"),
-               ("\\sys{}, eager grammars", NOLAZY, "tgnolazy"), ("\\sys{}", "toolgrammar_cpp", "tg"),
-               ("XGrammar 0.2.8, 1 thread", XG1, "xgrone"), ("XGrammar 0.2.8, best", "BEST", "xgr"),
-               ("XGrammar main, JIT", "MAINJIT", "xgrjit"), ("llguidance", "llguidance", "llg")]
+STREAM_ROWS = [("\\sys{}", "toolgrammar_cpp", "tg"), ("\\quad eager grammars", NOLAZY, "tgnolazy"),
+               ("\\quad no JIT", "toolgrammar_cpp_eager", "tgeager"), ("Stage 2 (C++)", "cached_cpp", "stagetwo"),
+               ("XGrammar, 1 thread", XG1, "xgrone"), ("\\quad best threads", "BEST", "xgr"),
+               ("\\quad main, JIT", "MAINJIT", "xgrjit"), ("llguidance", "llguidance", "llg")]
 
 
 def stream_value(main, xmain, eng, metric, **kw):
@@ -147,7 +147,7 @@ def table_stream(run, num, n=32):
         cells = [fmt(v) for _, v in cols]
         lines.append(f"{label} & " + " & ".join(cells) + " \\\\")
         text.append(f"{label:28s} " + " ".join(f"{c:>9s}" for c in cells))
-        if key in ("tg",):
+        if key in ("stagetwo", "xgrjit"):
             lines.append("\\midrule")
     # scaling numbers quoted in the text
     for nn, nname in ((4, "Four"), (32, "ThirtyTwo"), (128, "OneTwentyEight")):
@@ -210,8 +210,8 @@ def table_ablation(run, num, n=32, overlap="medium"):
 # ------------------------------------------------------------------ Table: memory
 def table_memory(run, num):
     rows = load(run, "memory.jsonl")
-    spec = [("Stage 2 (C++)", "cached_cpp", "stagetwo"), ("\\sys{}, no JIT", "toolgrammar_cpp_eager", "tgeager"),
-            ("\\sys{}, eager grammars", NOLAZY, "tgnolazy"), ("\\sys{}", "toolgrammar_cpp", "tg"),
+    spec = [("\\sys{}", "toolgrammar_cpp", "tg"), ("\\quad eager grammars", NOLAZY, "tgnolazy"),
+            ("\\quad no JIT", "toolgrammar_cpp_eager", "tgeager"), ("Stage 2 (C++)", "cached_cpp", "stagetwo"),
             ("XGrammar 0.2.8", XG1, "xgr"), ("llguidance", "llguidance", "llg")]
     lines, text = [], []
     for label, eng, key in spec:
@@ -238,17 +238,17 @@ def table_e2e(run, num):
             ("\\sys{} (Python)", "toolgrammar", "numpy", False, "tgpy"),
             ("\\sys{}", "toolgrammar_cpp", "numpy", False, "tg"), ("XGrammar 0.2.8", XG1, "numpy", False, "xgr"),
             ("\\sys{}, C++ apply", "toolgrammar_cpp", "cpp", False, "tgcpp"),
-            ("\\sys{}, argmax", "toolgrammar_cpp", "argmax", False, "tgargmax"),
-            ("\\sys{}, argmax, overlap", "toolgrammar_cpp", "argmax", True, "tgoverlap"),
-            ("XGrammar, argmax, overlap", XG1, "argmax", True, "xgroverlap")]
+            ("\\quad masked argmax", "toolgrammar_cpp", "argmax", False, "tgargmax"),
+            ("\\quad and overlap", "toolgrammar_cpp", "argmax", True, "tgoverlap"),
+            ("XGrammar, the same", XG1, "argmax", True, "xgroverlap")]
     data = {m: load(run, f"e2e_{m}.jsonl") for m in ("hf", "minitorch")}
     for label, eng, apply, overlap, key in spec:
-        cells = []
+        cells, valid_cell = [], "--"
         for model, mname in (("hf", "Hf"), ("minitorch", "Mt")):
             rows = [r for r in data[model] if r["engine"] == eng and r["apply"] == apply and r["overlap"] == overlap
                     and r["tools"] == "demo" and r["format"] == "json" and r["grammar"] == "dispatched"]
             if not rows:
-                cells += ["--"] * 4
+                cells += ["--"] * 3
                 continue
             valid = stats(rows, "valid_rate")[0] * rows[0]["requests"]
             vals = [stats(rows, "decode_tokens_per_s")[0], stats(rows, "mask_ms_per_step")[0] * 1e3,
@@ -260,11 +260,13 @@ def table_e2e(run, num):
             num.add(f"etoe{key}{mname}Compile", stats(rows, "compile_ms_total")[0])
             num.add(f"etoe{key}{mname}Forward", stats(rows, "forward_ms")[0])
             num.add(f"etoe{key}{mname}MaxMask", stats(rows, "mask_ms_max")[0])
-            cells += [f"{valid:.0f}/{rows[0]['requests']}", fmt(vals[0]),
-                      "--" if eng == "none" else fmt(vals[1]), "--" if eng == "none" else fmt(vals[2], 2 if vals[2] < 10 else 1)]
+            if valid_cell == "--":
+                valid_cell = f"{valid:.0f}/{rows[0]['requests']}"
+            cells += [fmt(vals[0]), "--" if eng == "none" else fmt(vals[1]),
+                      "--" if eng == "none" else fmt(vals[2], 2 if vals[2] < 10 else 1)]
         if any(c != "--" for c in cells):
             lines.append(f"{label} & " + " & ".join(cells) + " \\\\")
-            text.append(f"{label:28s} " + " ".join(f"{c:>8s}" for c in cells))
+            text.append(f"{label:28s} {valid_cell:>5s} " + " ".join(f"{c:>8s}" for c in cells))
         if key in ("xgr",):
             lines.append("\\midrule")
     # validity of the other workloads (constraint mechanism checks)

@@ -1,0 +1,38 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\citation{xgrammar}
+\citation{xgrammar2}
+\citation{xgrammar}
+\citation{xgrammar2}
+\citation{outlines}
+\citation{llguidance}
+\citation{lmfe}
+\citation{xgrammarcode}
+\newlabel{sec:lazy}{{3.4}{3}{}{subsection.3.4}{}}
+\citation{bfcl}
+\citation{gpt2}
+\citation{llama3}
+\newlabel{tab:mask}{{1}{5}{Compile time (ms) and time of one mask (\textmu s) on a grammar of 32 BFCL tools. The first block shows our engines and XGrammar, with every mask checked against XGrammar. The second block shows the other engines, which generate their own JSON layout. The naive engine checks every token at every step}{table.1}{}}
+\newlabel{fig:latency}{{1}{5}{Distribution of the time of one mask on 32 BFCL tools. The curve of \sys {} leaves the others near the 98th percentile, at the steps that build the argument grammar of a tool}{figure.1}{}}
+\newlabel{fig:scaling}{{2}{6}{Grammar time per warm request, which is the compilation plus all masks of one call, as a function of the number of tools in the request, for the GPT-2 vocabulary. XGrammar is shown at the best of 1, 2, 4 and 8 compile threads for each point}{figure.2}{}}
+\newlabel{tab:stream}{{2}{6}{Grammar time per request in ms with 32 tools. The first column is the time to the first mask of the first request on a fresh engine. The other columns are warm requests. The last column is the stream of \bfclRequests {} BFCL requests}{table.2}{}}
+\newlabel{sec:profile}{{6.1}{6}{}{subsection.6.1}{}}
+\newlabel{tab:e2e}{{3}{6}{End-to-end decoding of 8 requests over 4 tools with greedy GPT-2. For each backbone we report the decode throughput in tokens per second, the grammar time per step in \textmu s and its share of the step in percent. The rows above the line apply the mask with NumPy}{table.3}{}}
+\newlabel{fig:breakdown}{{3}{7}{Grammar time of a request with 32 tools by phase, for the mid-term engine, the engine after the first round of optimizations, and the final engine with lazy tool grammars}{figure.3}{}}
+\newlabel{tab:ablation}{{4}{7}{Ablations with 32 tools and the GPT-2 vocabulary. The first three columns are the grammar time of a warm request in ms, the fourth is the grammar time of the first request, and the last is the slowest mask of a warm request of new tools in ms}{table.4}{}}
+\newlabel{fig:threads}{{4}{7}{Compile time of the XGrammar development branch as a function of its thread setting, before and after our patch, for requests of 32 tools}{figure.4}{}}
+\newlabel{tab:memory}{{5}{8}{Construction time in ms and anonymous resident memory in MB for the GPT-2 vocabulary. The second and third columns belong to the engine itself. The remaining columns are the growth over a stream of 10 requests with 32 tools, of 10 requests with 128 tools, and of the BFCL stream}{table.5}{}}
+\bibdata{reference}
+\bibcite{xgrammar}{{1}{2025}{{Dong et~al.}}{{Dong, Ruan, Cai, Lai, Xu, Zhao, and Chen}}}
+\bibcite{lmfe}{{2}{2026}{{Gat}}{{}}}
+\bibcite{llama3}{{3}{2024}{{Grattafiori et~al.}}{{}}}
+\bibcite{llguidance}{{4}{2026}{{Guidance AI}}{{}}}
+\bibcite{xgrammar2}{{5}{2026}{{Li et~al.}}{{Li, Dong, Wang, Xu, Jiang, and Chen}}}
+\bibcite{xgrammarcode}{{6}{2026}{{MLC-AI}}{{}}}
+\bibcite{bfcl}{{7}{2025}{{Patil et~al.}}{{Patil, Mao, Yan, Ji, Suresh, Stoica, and Gonzalez}}}
+\bibcite{gpt2}{{8}{2019}{{Radford et~al.}}{{Radford, Wu, Child, Luan, Amodei, and Sutskever}}}
+\bibcite{outlines}{{9}{2023}{{Willard \& Louf}}{{Willard and Louf}}}
+\bibstyle{mlsys2024}
+\gdef \@abspage@last{9}

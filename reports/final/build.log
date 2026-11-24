@@ -1,0 +1,263 @@
+This is pdfTeX, Version 3.141592653-2.6-1.40.25 (TeX Live 2023/Debian) (preloaded format=pdflatex)
+ restricted \write18 enabled.
+entering extended mode
+(./main.tex
+LaTeX2e <2023-11-01> patch level 1
+L3 programming layer <2024-01-22>
+(/usr/share/texlive/texmf-dist/tex/latex/base/article.cls
+Document Class: article 2023/05/17 v1.4n Standard LaTeX document class
+(/usr/share/texlive/texmf-dist/tex/latex/base/size10.clo))
+(/usr/share/texlive/texmf-dist/tex/latex/microtype/microtype.sty
+(/usr/share/texlive/texmf-dist/tex/latex/graphics/keyval.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/etoolbox/etoolbox.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/microtype/microtype-pdftex.def)
+(/usr/share/texlive/texmf-dist/tex/latex/microtype/microtype.cfg))
+(/usr/share/texlive/texmf-dist/tex/latex/graphics/graphicx.sty
+(/usr/share/texlive/texmf-dist/tex/latex/graphics/graphics.sty
+(/usr/share/texlive/texmf-dist/tex/latex/graphics/trig.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/graphics-cfg/graphics.cfg)
+(/usr/share/texlive/texmf-dist/tex/latex/graphics-def/pdftex.def)))
+(/usr/share/texlive/texmf-dist/tex/latex/booktabs/booktabs.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/tools/array.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/hyperref/hyperref.sty
+(/usr/share/texlive/texmf-dist/tex/generic/iftex/iftex.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/kvsetkeys/kvsetkeys.sty)
+(/usr/share/texlive/texmf-dist/tex/generic/kvdefinekeys/kvdefinekeys.sty)
+(/usr/share/texlive/texmf-dist/tex/generic/pdfescape/pdfescape.sty
+(/usr/share/texlive/texmf-dist/tex/generic/ltxcmds/ltxcmds.sty)
+(/usr/share/texlive/texmf-dist/tex/generic/pdftexcmds/pdftexcmds.sty
+(/usr/share/texlive/texmf-dist/tex/generic/infwarerr/infwarerr.sty)))
+(/usr/share/texlive/texmf-dist/tex/latex/hycolor/hycolor.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/auxhook/auxhook.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/hyperref/nameref.sty
+(/usr/share/texlive/texmf-dist/tex/latex/refcount/refcount.sty)
+(/usr/share/texlive/texmf-dist/tex/generic/gettitlestring/gettitlestring.sty
+(/usr/share/texlive/texmf-dist/tex/latex/kvoptions/kvoptions.sty)))
+(/usr/share/texlive/texmf-dist/tex/latex/hyperref/pd1enc.def)
+(/usr/share/texlive/texmf-dist/tex/generic/intcalc/intcalc.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/hyperref/puenc.def)
+(/usr/share/texlive/texmf-dist/tex/latex/url/url.sty)
+(/usr/share/texlive/texmf-dist/tex/generic/bitset/bitset.sty
+(/usr/share/texlive/texmf-dist/tex/generic/bigintcalc/bigintcalc.sty))
+(/usr/share/texlive/texmf-dist/tex/latex/base/atbegshi-ltx.sty))
+(/usr/share/texlive/texmf-dist/tex/latex/hyperref/hpdftex.def
+(/usr/share/texlive/texmf-dist/tex/latex/base/atveryend-ltx.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/rerunfilecheck/rerunfilecheck.sty
+(/usr/share/texlive/texmf-dist/tex/generic/uniquecounter/uniquecounter.sty)))
+(/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsmath.sty
+For additional information on amsmath, use the `?' option.
+(/usr/share/texlive/texmf-dist/tex/latex/amsmath/amstext.sty
+(/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsgen.sty))
+(/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsbsy.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsopn.sty))
+(/usr/share/texlive/texmf-dist/tex/latex/base/fontenc.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/base/textcomp.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/xcolor/xcolor.sty
+(/usr/share/texlive/texmf-dist/tex/latex/graphics-cfg/color.cfg)
+(/usr/share/texlive/texmf-dist/tex/latex/graphics/mathcolor.ltx))
+(/usr/share/texlive/texmf-dist/tex/latex/listings/listings.sty
+(/usr/share/texlive/texmf-dist/tex/latex/listings/lstmisc.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/listings/listings.cfg))
+(/usr/share/texlive/texmf-dist/tex/latex/enumitem/enumitem.sty)
+(./mlsys2024.sty (/usr/share/texlive/texmf-dist/tex/latex/psnfss/times.sty)
+(./fancyhdr.sty) (./algorithm.sty
+Document Style `algorithm' - floating environment
+(/usr/share/texlive/texmf-dist/tex/latex/float/float.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/base/ifthen.sty)) (./algorithmic.sty
+Document Style `algorithmic' - environment
+(/usr/share/texlive/texmf-dist/tex/latex/tools/calc.sty))
+(/usr/share/texlive/texmf-dist/tex/latex/natbib/natbib.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/eso-pic/eso-pic.sty) (./forloop.sty))
+(./gen/numbers.tex) (/usr/share/texlive/texmf-dist/tex/latex/psnfss/t1ptm.fd)
+(/usr/share/texlive/texmf-dist/tex/latex/l3backend/l3backend-pdftex.def)
+(./main.aux) (/usr/share/texlive/texmf-dist/tex/latex/microtype/mt-ptm.cfg)
+(/usr/share/texlive/texmf-dist/tex/context/base/mkii/supp-pdf.mkii
+[Loading MPS to PDF converter (version 2006.09.02).]
+) (/usr/share/texlive/texmf-dist/tex/latex/epstopdf-pkg/epstopdf-base.sty
+(/usr/share/texlive/texmf-dist/tex/latex/grfext/grfext.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/latexconfig/epstopdf-sys.cfg))
+(./main.out) (./main.out)
+(/usr/share/texlive/texmf-dist/tex/latex/microtype/mt-cmr.cfg)
+
+Package hyperref Warning: Ignoring empty anchor on input line 77.
+
+(/usr/share/texlive/texmf-dist/tex/latex/psnfss/t1pcr.fd)
+Underfull \vbox (badness 10000) has occurred while \output is active
+Underfull \vbox (badness 10000) has occurred while \output is active [1{/var/li
+b/texmf/fonts/map/pdftex/updmap/pdftex.map}{/usr/share/texlive/texmf-dist/fonts
+/enc/dvips/base/8r.enc}]
+(/usr/share/texlive/texmf-dist/tex/latex/psnfss/ts1ptm.fd)
+Underfull \vbox (badness 10000) has occurred while \output is active
+Underfull \vbox (badness 10000) has occurred while \output is active [2]
+Underfull \vbox (badness 10000) has occurred while \output is active
+(/usr/share/texlive/texmf-dist/tex/latex/listings/lstlang1.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/listings/lstlang1.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/listings/lstmisc.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/listings/lstlang1.sty)
+Underfull \vbox (badness 10000) has occurred while \output is active [3]
+! Undefined control sequence.
+l.298 \verifiedStreamSteps
+                          {} further steps. A test also verifies that the FO...
+
+
+Underfull \vbox (badness 10000) has occurred while \output is active
+(./gen/tab_mask.tex)
+Underfull \vbox (badness 10000) has occurred while \output is active [4]
+(./gen/tab_stream.tex)
+! Undefined control sequence.
+l.436 ...rom \etoenoneMtToks{} to \etoenaiveMtToks
+                                                  {} tokens per second. With...
+
+
+Underfull \vbox (badness 10000) has occurred while \output is active
+Underfull \vbox (badness 10000) has occurred while \output is active [5
+pdfTeX warning (ext4): destination with the same identifier (name{table.1}) has
+ been already used, duplicate ignored
+<argument> ...shipout:D \box_use:N \l_shipout_box 
+                                                  \__shipout_drop_firstpage_...
+l.451 
+      
+pdfTeX warning (ext4): destination with the same identifier (name{figure.1}) ha
+s been already used, duplicate ignored
+<argument> ...shipout:D \box_use:N \l_shipout_box 
+                                                  \__shipout_drop_firstpage_...
+l.451 
+       <./figs/mask_latency.pdf>] (./gen/tab_e2e.tex)
+Overfull \hbox (1.27586pt too wide) in paragraph at lines 460--469
+ [][] 
+
+Underfull \vbox (badness 10000) has occurred while \output is active
+Underfull \vbox (badness 10000) has occurred while \output is active [6
+pdfTeX warning (ext4): destination with the same identifier (name{figure.2}) ha
+s been already used, duplicate ignored
+<argument> ...shipout:D \box_use:N \l_shipout_box 
+                                                  \__shipout_drop_firstpage_...
+l.516 
+      
+pdfTeX warning (ext4): destination with the same identifier (name{table.2}) has
+ been already used, duplicate ignored
+<argument> ...shipout:D \box_use:N \l_shipout_box 
+                                                  \__shipout_drop_firstpage_...
+l.516 
+      
+pdfTeX warning (ext4): destination with the same identifier (name{table.3}) has
+ been already used, duplicate ignored
+<argument> ...shipout:D \box_use:N \l_shipout_box 
+                                                  \__shipout_drop_firstpage_...
+l.516 
+       <./figs/stream_scaling.pdf>] (./gen/tab_ablation.tex)
+Underfull \vbox (badness 10000) has occurred while \output is active
+Underfull \vbox (badness 10000) has occurred while \output is active [7
+pdfTeX warning (ext4): destination with the same identifier (name{figure.3}) ha
+s been already used, duplicate ignored
+<argument> ...shipout:D \box_use:N \l_shipout_box 
+                                                  \__shipout_drop_firstpage_...
+l.566 
+      
+pdfTeX warning (ext4): destination with the same identifier (name{table.4}) has
+ been already used, duplicate ignored
+<argument> ...shipout:D \box_use:N \l_shipout_box 
+                                                  \__shipout_drop_firstpage_...
+l.566 
+      
+pdfTeX warning (ext4): destination with the same identifier (name{figure.4}) ha
+s been already used, duplicate ignored
+<argument> ...shipout:D \box_use:N \l_shipout_box 
+                                                  \__shipout_drop_firstpage_...
+l.566 
+       <./figs/compile_breakdown.pdf> <./figs/xgr_threads.pdf>]
+(./gen/tab_memory.tex)
+! Undefined control sequence.
+l.602 ...profile shows why. A step issues \stepOps
+                                                  {} CUDA operations,
+
+Underfull \vbox (badness 10000) has occurred while \output is active
+Underfull \vbox (badness 10000) has occurred while \output is active [8
+pdfTeX warning (ext4): destination with the same identifier (name{table.5}) has
+ been already used, duplicate ignored
+<argument> ...shipout:D \box_use:N \l_shipout_box 
+                                                  \__shipout_drop_firstpage_...
+l.641 
+      ]
+Underfull \hbox (badness 2809) in paragraph at lines 644--650
+[]\T1/ptm/m/n/10 (+20) Zhanqiu Guo built the first ver-sion of the sys-tem.
+
+Underfull \hbox (badness 4291) in paragraph at lines 644--650
+\T1/ptm/m/n/10 (+20) This in-cludes the Min-i-Torch GPT-2 back-bone and
+
+Underfull \hbox (badness 5939) in paragraph at lines 644--650
+\T1/ptm/m/n/10 (+20) its in-fer-ence op-ti-miza-tions (\T1/pcr/m/n/10 toolgramm
+ar/model\T1/ptm/m/n/10 (+20) ,
+
+Underfull \hbox (badness 10000) in paragraph at lines 644--650
+\T1/pcr/m/n/10 src/includes/device_pool.h\T1/ptm/m/n/10 (+20) ,
+
+Underfull \hbox (badness 5548) in paragraph at lines 644--650
+\T1/pcr/m/n/10 minitorch/cuda_kernel_ops.py\T1/ptm/m/n/10 (+20) ), the schema
+
+Underfull \hbox (badness 1436) in paragraph at lines 644--650
+\T1/ptm/m/n/10 (+20) com-piler, parser and naive matcher of Stage 1, the
+
+Underfull \hbox (badness 6157) in paragraph at lines 644--650
+\T1/ptm/m/n/10 (+20) (\T1/pcr/m/n/10 toolgrammar/csrc/core.cpp\T1/ptm/m/n/10 (+
+20) ), the bench-mark
+
+Underfull \hbox (badness 10000) in paragraph at lines 651--661
+[]\T1/ptm/m/n/10 (+20) Boyao Wang re-viewed the code and the mid-
+
+Underfull \hbox (badness 10000) in paragraph at lines 651--661
+\T1/ptm/m/n/10 (+20) term re-port and fixed four de-fects with re-gres-
+
+Underfull \hbox (badness 10000) in paragraph at lines 651--661
+\T1/ptm/m/n/10 (+20) sion tests (\T1/pcr/m/n/10 vocab_trie.py\T1/ptm/m/n/10 (+2
+0) , \T1/pcr/m/n/10 json_schema.py\T1/ptm/m/n/10 (+20) ,
+
+Underfull \hbox (badness 1558) in paragraph at lines 651--661
+\T1/pcr/m/n/10 fast_ops.py\T1/ptm/m/n/10 (+20) , \T1/pcr/m/n/10 nn.py\T1/ptm/m/
+n/10 (+20) ). He car-ried out the fi-nal
+
+Underfull \hbox (badness 1253) in paragraph at lines 651--661
+\T1/ptm/m/n/10 (+20) phase. This in-cludes the like-for-like base-lines and
+
+Underfull \hbox (badness 5832) in paragraph at lines 651--661
+\T1/ptm/m/n/10 (+20) the mem-ory ac-count-ing (\T1/pcr/m/n/10 xgrammar_backend.
+py\T1/ptm/m/n/10 (+20) ,
+
+Underfull \hbox (badness 10000) in paragraph at lines 651--661
+\T1/pcr/m/n/10 scripts/bench_memory.py\T1/ptm/m/n/10 (+20) ), the C++ mask
+
+Underfull \hbox (badness 10000) in paragraph at lines 651--661
+\T1/ptm/m/n/10 (+20) ap-pli-ca-tion and the over-lap in the de-code loop
+
+Underfull \hbox (badness 10000) in paragraph at lines 651--661
+\T1/ptm/m/n/10 (+20) (\T1/pcr/m/n/10 decoding/generate.py\T1/ptm/m/n/10 (+20) )
+, the pro-file and the
+
+Underfull \hbox (badness 2460) in paragraph at lines 651--661
+\T1/ptm/m/n/10 (+20) compile-time op-ti-miza-tions (\T1/pcr/m/n/10 dispatch.py\
+T1/ptm/m/n/10 (+20) , \T1/pcr/m/n/10 ir.py\T1/ptm/m/n/10 (+20) ,
+
+Underfull \hbox (badness 1509) in paragraph at lines 651--661
+\T1/pcr/m/n/10 core.cpp\T1/ptm/m/n/10 (+20) ), the lazy tool gram-mars and the 
+string
+(./main.bbl
+Underfull \hbox (badness 4001) in paragraph at lines 29--33
+\T1/ptm/m/n/10 (+20) puts.  [][]$\T1/pcr/m/n/10 https : / / github . com / guid
+ance-[]ai /
+
+Underfull \hbox (badness 1275) in paragraph at lines 67--71
+[]\T1/ptm/m/n/10 (+20) Willard, B. T. and Louf, R.  Ef-fi-cient guided gen-
+) [9] (./main.aux) )
+(see the transcript file for additional information)</usr/share/texlive/texmf-d
+ist/fonts/type1/public/amsfonts/cm/cmmi10.pfb></usr/share/texlive/texmf-dist/fo
+nts/type1/public/amsfonts/cm/cmmi7.pfb></usr/share/texlive/texmf-dist/fonts/typ
+e1/public/amsfonts/cm/cmr10.pfb></usr/share/texlive/texmf-dist/fonts/type1/publ
+ic/amsfonts/cm/cmsy10.pfb></usr/share/texlive/texmf-dist/fonts/type1/urw/courie
+r/ucrb8a.pfb></usr/share/texlive/texmf-dist/fonts/type1/urw/courier/ucrr8a.pfb>
+</usr/share/texlive/texmf-dist/fonts/type1/urw/courier/ucrro8a.pfb></usr/share/
+texlive/texmf-dist/fonts/type1/urw/times/utmb8a.pfb></usr/share/texlive/texmf-d
+ist/fonts/type1/urw/times/utmr8a.pfb></usr/share/texlive/texmf-dist/fonts/type1
+/urw/times/utmr8a.pfb></usr/share/texlive/texmf-dist/fonts/type1/urw/times/utmr
+i8a.pfb>
+Output written on main.pdf (9 pages, 253646 bytes).
+Transcript written on main.log.

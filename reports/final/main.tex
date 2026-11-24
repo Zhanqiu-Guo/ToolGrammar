@@ -33,6 +33,8 @@
 \makeatother
 
 \input{gen/numbers}
+% \input is not expandable, which booktabs rules after an input file do not tolerate
+\makeatletter\newcommand{\tabinput}[1]{\@@input #1 }\makeatother
 
 \mlsystitlerunning{ToolGrammar: Grammar-Constrained Decoding for Tool Calling in MiniTorch}
 
@@ -341,7 +343,7 @@ checks every token at every step.}
 \cmidrule(lr){2-5}\cmidrule(l){6-9}
 Engine & compile & median & mean & p99 & compile & median & mean & p99 \\
 \midrule
-\input{gen/tab_mask}
+\tabinput{gen/tab_mask.tex}
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -419,7 +421,7 @@ last column is the stream of \bfclRequests{} BFCL requests.}
 \cmidrule(lr){3-5}\cmidrule(lr){6-6}\cmidrule(l){7-7}
 Engine & cold & static & dyn. & disj. & dyn. & stream \\
 \midrule
-\input{gen/tab_stream}
+\tabinput{gen/tab_stream.tex}
 \bottomrule
 \end{tabular}
 \end{table}
@@ -449,20 +451,19 @@ calls are valid.
 
 \begin{table}[t]
 \centering\small
-\caption{End-to-end decoding of 8 requests over 4 tools with greedy GPT-2. We report the
-valid calls, the decode throughput in tokens per second, the grammar time per step in
-\textmu s and its share of the step in percent. The rows above the line apply the mask with
-NumPy.}
+\caption{End-to-end decoding of 8 requests over 4 tools with greedy GPT-2. For each backbone
+we report the decode throughput in tokens per second, the grammar time per step in \textmu s
+and its share of the step in percent. The rows above the line apply the mask with NumPy.}
 \label{tab:e2e}
 \footnotesize
-\setlength{\tabcolsep}{2.2pt}
-\begin{tabular}{@{}lrrrrrrrr@{}}
+\setlength{\tabcolsep}{1.7pt}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-& \multicolumn{4}{c}{PyTorch GPT-2} & \multicolumn{4}{c}{MiniTorch GPT-2} \\
-\cmidrule(lr){2-5}\cmidrule(l){6-9}
-Configuration & valid & tok/s & \textmu s & \% & valid & tok/s & \textmu s & \% \\
+& \multicolumn{3}{c}{PyTorch GPT-2} & \multicolumn{3}{c}{MiniTorch GPT-2} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Configuration & tok/s & \textmu s & \% & tok/s & \textmu s & \% \\
 \midrule
-\input{gen/tab_e2e}
+\tabinput{gen/tab_e2e.tex}
 \bottomrule
 \end{tabular}
 \end{table}
@@ -524,7 +525,7 @@ and the last is the slowest mask of a warm request of new tools in ms.}
 \toprule
 Engine & static & dyn. & disj. & cold & max \\
 \midrule
-\input{gen/tab_ablation}
+\tabinput{gen/tab_ablation.tex}
 \bottomrule
 \end{tabular}
 \end{table}
@@ -578,7 +579,7 @@ of the BFCL stream.}
 \cmidrule(lr){2-3}\cmidrule(l){4-7}
 Engine & init & MB & stat. & dyn. & 128 & BFCL \\
 \midrule
-\input{gen/tab_memory}
+\tabinput{gen/tab_memory.tex}
 \bottomrule
 \end{tabular}
 \end{table}
