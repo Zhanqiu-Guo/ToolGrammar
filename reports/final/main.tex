@@ -102,8 +102,8 @@ contributions are as follows.
   weights, a KV cache and a decode loop with a grammar hook. The loop can apply the mask in
   C++ and compute it in parallel with the forward pass.
 \item We reimplement the JSON Schema compiler, the pushdown matcher and the adaptive token mask
-  cache of XGrammar~\cite{xgrammar} in Python and in C++. Every engine produces masks that are
-  bit-identical to XGrammar 0.2.8, which we check on \verifiedMaskSteps{} replayed steps.
+  cache of XGrammar~\cite{xgrammar} in Python and in C++. Each of our engines produces masks
+  that are bit-identical to XGrammar 0.2.8, which we check on \verifiedMaskSteps{} replayed steps.
 \item We add reuse across tools and requests in the spirit of XGrammar-2~\cite{xgrammar2}.
   Grammar rules are addressed by the content of the sub-schema they encode, a tool is
   compiled once per engine, and the argument grammar of a tool is built when a call first
@@ -113,7 +113,7 @@ contributions are as follows.
   \profBeforeTgWarmTotal\ms{} to \profAfterTgWarmTotal\ms{}.
 \item We compare like for like. We find that the default thread setting of XGrammar makes its
   compilation slower than a single thread on warm caches, we trace this to its thread pool, and
-  we prepared a patch for the upstream project.
+  we prepare a patch for the upstream project.
 \end{enumerate}
 
 \section{Related Work and Background}
@@ -168,8 +168,8 @@ We study four questions. RQ1 asks how much vocabulary-wide checking costs and ho
 mask cache removes. RQ2 asks whether grammar work can be reused across schemas and requests
 when the tool set changes with every request. RQ3 asks whether deferring work to the moment a
 tool is called reduces the grammar time of a request, and what it costs in the worst step. RQ4
-asks what the constraint costs inside a decode loop. Throughout, every engine must produce
-the masks of XGrammar 0.2.8.
+asks what the constraint costs inside a decode loop. Throughout, each of our engines must
+produce the masks of XGrammar 0.2.8.
 
 \subsection{Token Mask Cache}
 The JSON Schema compiler produces a grammar over bytes with literals, character classes and
