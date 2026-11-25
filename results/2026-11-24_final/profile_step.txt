@@ -5,20 +5,20 @@ decode step: 123.7 ms
    List reduced from 140 to 15 due to restriction <15>
 
    ncalls  tottime  percall  cumtime  percall filename:lineno(function)
-      291    0.100    0.000    0.167    0.001 /home/beryex/toolgrammar_wt_eval/minitorch/cuda_kernel_ops.py:317(matrix_multiply)
-      576    0.098    0.000    0.130    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/cuda_kernel_ops.py:125(ret)
-      180    0.021    0.000    0.028    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/cuda_kernel_ops.py:84(ret)
-       75    0.012    0.000    0.018    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/cuda_kernel_ops.py:445(layernorm_fw)
-     9405    0.010    0.000    0.013    0.000 /home/beryex/toolgrammar_env/lib/python3.13/site-packages/numpy/ctypeslib/_ctypeslib.py:187(from_param)
-     9030    0.009    0.000    0.013    0.000 /home/beryex/toolgrammar_env/lib/python3.13/site-packages/numpy/ctypeslib/_ctypeslib.py:238(ndpointer)
-     4104    0.007    0.000    0.025    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/tensor_data.py:158(__init__)
-     9405    0.007    0.000    0.007    0.000 /home/beryex/miniconda3/lib/python3.13/ctypes/__init__.py:530(cast)
+      291    0.100    0.000    0.167    0.001 ~/toolgrammar_wt_eval/minitorch/cuda_kernel_ops.py:317(matrix_multiply)
+      576    0.098    0.000    0.130    0.000 ~/toolgrammar_wt_eval/minitorch/cuda_kernel_ops.py:125(ret)
+      180    0.021    0.000    0.028    0.000 ~/toolgrammar_wt_eval/minitorch/cuda_kernel_ops.py:84(ret)
+       75    0.012    0.000    0.018    0.000 ~/toolgrammar_wt_eval/minitorch/cuda_kernel_ops.py:445(layernorm_fw)
+     9405    0.010    0.000    0.013    0.000 ~/toolgrammar_env/lib/python3.13/site-packages/numpy/ctypeslib/_ctypeslib.py:187(from_param)
+     9030    0.009    0.000    0.013    0.000 ~/toolgrammar_env/lib/python3.13/site-packages/numpy/ctypeslib/_ctypeslib.py:238(ndpointer)
+     4104    0.007    0.000    0.025    0.000 ~/toolgrammar_wt_eval/minitorch/tensor_data.py:158(__init__)
+     9405    0.007    0.000    0.007    0.000 ~/miniconda3/lib/python3.13/ctypes/__init__.py:530(cast)
     17229    0.006    0.000    0.006    0.000 {built-in method numpy.array}
-     3768    0.006    0.000    0.012    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/tensor_data.py:209(index)
-     2118    0.006    0.000    0.006    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/tensor_data.py:191(is_contiguous)
-2391/1410    0.006    0.000    0.357    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/tensor_functions.py:46(apply)
+     3768    0.006    0.000    0.012    0.000 ~/toolgrammar_wt_eval/minitorch/tensor_data.py:209(index)
+     2118    0.006    0.000    0.006    0.000 ~/toolgrammar_wt_eval/minitorch/tensor_data.py:191(is_contiguous)
+2391/1410    0.006    0.000    0.357    0.000 ~/toolgrammar_wt_eval/minitorch/tensor_functions.py:46(apply)
      9813    0.004    0.000    0.004    0.000 {method 'astype' of 'numpy.ndarray' objects}
-    11172    0.004    0.000    0.004    0.000 /home/beryex/toolgrammar_wt_eval/minitorch/tensor.py:84(__init__)
+    11172    0.004    0.000    0.004    0.000 ~/toolgrammar_wt_eval/minitorch/tensor.py:84(__init__)
     59655    0.004    0.000    0.004    0.000 {built-in method builtins.isinstance}
 
 
