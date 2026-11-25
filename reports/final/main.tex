@@ -438,8 +438,9 @@ MiniTorch backbone from \etoenoneMtToks{} to \etoenaiveMtToks{} tokens per secon
 mask cache the grammar costs \etoetgMtMicros\us{} per step of the MiniTorch backbone, which
 is \etoetgMtShare\% of the step, and \etoetgHfMicros\us{} or \etoetgHfShare\% of a PyTorch
 step. Most of this time is the NumPy mask application. Applying the mask in C++ reduces the grammar time of a PyTorch step to
-\etoetgcppHfMicros\us. Masked argmax and the overlap with the forward pass change it by less
-than 2\us{} more, and the throughput does not change measurably.
+\etoetgcppHfMicros\us. Masked argmax and the overlap with the forward pass change it only
+slightly, to \etoetgargmaxHfMicros{} and \etoetgoverlapHfMicros\us, and the throughput does
+not change measurably.
 
 On 20 BFCL requests, each with its own tools, \validBfclTgHf{} constrained outputs are valid
 and no unconstrained one is. Without dispatch between the name and the arguments,

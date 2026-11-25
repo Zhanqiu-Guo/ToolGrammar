@@ -1,7 +1,5 @@
 # Final evaluation (2026-11-24)
 
-> PROVISIONAL (2026-11-24 17:10): the end-to-end rows (`e2e_hf.jsonl`, `e2e_minitorch.jsonl`) and `profile_step.txt` in this directory are still those of the second run (commit `f389505`). The end-to-end stages of the third run have not been executed yet; they do not go through the stream benchmark that was corrected, and they will be replaced.
-
 Every number, table and figure of the final report (`reports/final/main.pdf`) and of the poster
 is generated from the rows in this directory.
 
@@ -68,6 +66,15 @@ upstream XGrammar with and without our thread-pool patch (`xgrammar_upstream/`).
   22,056 requests of single-threaded XGrammar and llguidance contained a full collection of the
   Python heap (49 to 78 ms each, unrelated to the engine). The stream rows of that run are kept
   in `results/2026-11-24_first_run/`; no other number of the report comes from it.
+- The end-to-end stages ran in the evening, after a restart of the machine, and their first
+  minutes coincided with another program on the GPU. The PyTorch stage (forward pass up to 4.3 ms,
+  against 3.2 to 3.6 ms when undisturbed) and the first command of the MiniTorch stage (forward
+  pass up to 122 ms in its first two repetitions, against 101 to 113 ms) were
+  therefore repeated in full with the same commands, and only the repeated rows are in this
+  directory. In the repeated PyTorch stage, repetition 0 of the lazy engine with NumPy
+  application contains one mask call of 8.7 ms (`fill_ms_max`; below 0.5 ms in every other
+  repetition), which raises its mean grammar time per step from 46.3 to 53.9 us. That row is
+  kept as measured.
 - Each stage waits for a 1-minute load average below 0.6 before it starts. The run produced no warning, and the CPU calibration stored with the rows stays within 1.63 to 1.83 ms.
 
 ## Results
@@ -142,16 +149,16 @@ accept) and `%` its share of the step. The rows from `C++ apply` on use the C++ 
 
 ```
                                valid    tok/s  us/step     %  tok/s  us/step     %
-Unconstrained                    0/8      296      n/a   n/a   9.35      n/a   n/a
-Naive (Python)                   7/8     7.24  132,151  97.4   4.14  132,756  56.1
-Stage 2 (C++)                    7/8      297     44.9  1.36   9.40     59.3  0.06
-ToolGrammar (Python)             7/8      282      226  6.50   9.40      237  0.23
-ToolGrammar                      7/8      295     47.2  1.42   9.35     61.3  0.06
-XGrammar 0.2.8                   7/8      298     47.5  1.45   9.31     71.2  0.07
-ToolGrammar, C++ apply           7/8      303     21.8  0.67   9.44     36.2  0.03
-                              masked   argmax      7/8   300   23.6     0.72  9.35
-                                 and  overlap      7/8   297   20.2     0.61  9.27
-XGrammar, the same               7/8      298     22.7  0.69   9.26     54.9  0.05
+Unconstrained                    0/8      306      n/a   n/a   9.41      n/a   n/a
+Naive (Python)                   7/8     7.20  132,932  97.4   4.14  133,776  56.4
+Stage 2 (C++)                    7/8      301     44.1  1.36   9.43     53.3  0.05
+ToolGrammar (Python)             7/8      285      224  6.51   9.51      232  0.22
+ToolGrammar                      7/8      299     53.9  1.64   9.45     56.1  0.05
+XGrammar 0.2.8                   7/8      301     46.9  1.44   9.38     65.3  0.06
+ToolGrammar, C++ apply           7/8      304     21.0  0.65   9.22     36.0  0.03
+                              masked   argmax      7/8   304   23.3     0.72  9.43
+                                 and  overlap      7/8   303   20.0     0.62  9.33
+XGrammar, the same               7/8      301     22.8  0.70   9.40     33.8  0.03
 ```
 
 Other results quoted in the report: the profile of a request before and after the compile-time
