@@ -6,9 +6,9 @@ is generated from the rows in this directory.
 | | |
 |---|---|
 | Machine | AMD Ryzen 7 9800X3D 8-Core Processor (16 logical CPUs), NVIDIA GeForce RTX 5080, Ubuntu under WSL2 (`env.json`) |
-| Code under test | commit `bdc02ca`, run from a frozen checkout; later commits only change `scripts/make_tables.py`, `scripts/make_figures.py`, the report and the docs |
+| Code under test | commit `563e750`, run from a frozen checkout; later commits only change `scripts/make_tables.py`, `scripts/make_figures.py`, the report and the docs |
 | Baselines | `xgrammar` 0.2.8 (pip), XGrammar development branch `0.2.10.dev4+g3fe39321a` (`xgr_main_version.txt`), llguidance 1.9.1, outlines-core 0.2.14, lm-format-enforcer 0.11.3 |
-| Pre-optimization engine | commit `a22ead4` (`before_*.jsonl`, measured with the current benchmark scripts through `TOOLGRAMMAR_ROOT`) |
+| Pre-optimization engine | commit `260619a` (`before_*.jsonl`, measured with the current benchmark scripts through `TOOLGRAMMAR_ROOT`) |
 | Repeats | 5 for the CPU benchmarks (different seeds), 3 shuffled orders of the BFCL stream, 3 for end to end, 1 for the naive engine and for the validity workloads on the MiniTorch backbone (greedy decoding is deterministic) |
 
 This is the third complete run of `scripts/run_final.sh` on that day, and the only one the report
@@ -19,7 +19,13 @@ converts the BFCL dialect and costs about 0.72 ms at 32 tools. XGrammar, llguida
 it inside the timed region, and our Stage 3 engines skipped it through their per-tool cache. In
 this run every tool list is converted once, before any timed region, and every engine receives
 the same standard JSON Schema. The rows of the second run are in the git history (commit
-`3141a66`).
+`f77e030`).
+
+The raw rows, `env.json` and `before_commit.txt` record each commit under the hash it had on our
+machine when the run was made. The commit messages of this repository were edited afterwards,
+which changed the hashes and not the code. The recorded `bdc02ca` is commit `563e750`, `a22ead4`
+is `260619a`, and `655d509` in `results/2026-11-24_first_run/env.json` is `101eead`. The trees of
+these commits are identical to the ones that were measured.
 
 ## Reproduce
 
@@ -31,7 +37,7 @@ python scripts/make_figures.py results/<run> --out reports/final/figs
 reports/final/build.sh
 ```
 
-`BEFORE=<checkout of a22ead4>` adds the before/after stages, `XGR_MAIN_PY=<python with an XGrammar
+`BEFORE=<checkout of 260619a>` adds the before/after stages, `XGR_MAIN_PY=<python with an XGrammar
 development build>` the JIT rows, and `XGR_AB=<directory with ab_*.txt>` copies the measurements of
 upstream XGrammar with and without our thread-pool patch (`xgrammar_upstream/`).
 
