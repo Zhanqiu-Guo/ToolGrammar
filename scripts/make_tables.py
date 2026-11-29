@@ -360,8 +360,10 @@ def extra_numbers(run, num):
     verify = load(run, "stream_verify.jsonl")
     if verify:
         num.add("verifiedStreamSteps", sum(r["checked_steps"] for r in verify), text=f"{sum(r['checked_steps'] for r in verify):,}".replace(",", "{,}"))
+    # steps of our engines in the stages that check against XGrammar; the rows of XGrammar itself are not counted
     steps = sum(r["steps"] for f in ("mask_json.jsonl", "mask_tags.jsonl", "mask_undispatched.jsonl", "mask_dispatched.jsonl",
-                                     "mask_python.jsonl", "mask_naive.jsonl") for r in load(run, f))
+                                     "mask_python.jsonl", "mask_naive.jsonl") for r in load(run, f)
+                if not r["engine"].startswith("xgrammar"))
     if steps:
         num.add("verifiedMaskSteps", steps, text=f"{steps:,}".replace(",", "{,}"))
     threads = [r for r in load(run, "stream_threads.jsonl") if r["n_tools"] == 32 and r["mode"] == "dynamic"]

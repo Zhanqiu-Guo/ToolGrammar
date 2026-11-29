@@ -1,212 +1,264 @@
-%%%%%%%% 11-868 final project poster (A0 landscape). Numbers and figures are generated:
-% gen/numbers.tex and figs/ come from scripts/make_tables.py and scripts/make_figures.py.
-\documentclass[25pt, a0paper, landscape, margin=0mm, innermargin=18mm, blockverticalspace=14mm,
-  colspace=16mm, subcolspace=8mm]{tikzposter}
+%%%%%%%% 11-868 final project poster, 36 in wide by 42 in tall (portrait), the default size of SCS
+% poster printing. The printer does not scale the file and does not print within 0.5 in of the paper
+% edge, so the page is built at its final size and all content stays 20 mm inside it.
+% Numbers and figures are generated: gen/numbers.tex comes from scripts/make_tables.py and
+% figs/poster_*.pdf from scripts/make_figures.py.
+\documentclass[25pt, a0paper, portrait, margin=0mm, innermargin=16mm, blockverticalspace=10.5mm,
+  colspace=12mm, subcolspace=8mm]{tikzposter}
+
+% tikzposter only knows the A sizes, so the page size and the widths derived from it are set again
+\geometry{paperwidth=36in, paperheight=42in, margin=0mm}
+\makeatletter
+\setlength{\TP@visibletextwidth}{\textwidth-2\TP@innermargin}
+\setlength{\TP@visibletextheight}{\textheight-2\TP@innermargin}
+\makeatother
 
 \usepackage[T1]{fontenc}
-\usepackage{helvet}
-\renewcommand{\familydefault}{\sfdefault}
+\usepackage[sfdefault, lining]{FiraSans}
+\usepackage[scaled=0.9]{FiraMono}
 \usepackage{graphicx}
-\usepackage{booktabs}
-\usepackage{array}
 \usepackage{textcomp}
-\usepackage{listings}
+\usepackage{fontawesome5}
 \usepackage{enumitem}
-\setlist{leftmargin=1.2em, itemsep=0.35em, topsep=0.3em}
+\usetikzlibrary{arrows.meta, calc}
+\setlist{leftmargin=1.1em, itemsep=0.3em, topsep=0.3em}
 
-\newcommand{\sys}{\textsc{ToolGrammar}}
+% type scale: the block body is \large and a block title is \LARGE
+\renewcommand{\footnotesize}{\fontsize{19}{24}\selectfont}
+\renewcommand{\small}{\fontsize{21.5}{27}\selectfont}
+\renewcommand{\normalsize}{\fontsize{23.5}{30}\selectfont}
+\renewcommand{\large}{\fontsize{27.5}{35}\selectfont}
+\renewcommand{\Large}{\fontsize{32}{39}\selectfont}
+\renewcommand{\LARGE}{\fontsize{39}{46}\selectfont}
+
+\newcommand{\sys}{ToolGrammar}
 \newcommand{\us}{\,\textmu s}
 \newcommand{\ms}{\,ms}
-\newcommand{\x}{$\times$}
+\newcommand{\x}{\texttimes}
 \input{gen/numbers}
-\makeatletter\newcommand{\tabinput}[1]{\@@input #1 }\makeatother
 
 % colours shared with the figures
 \definecolor{tgblue}{HTML}{2a78d6}
 \definecolor{xgorange}{HTML}{eb6834}
+\definecolor{navy}{HTML}{10294d}
 \definecolor{ink}{HTML}{0b0b0b}
 \definecolor{muted}{HTML}{52514e}
-\definecolor{paper}{HTML}{fcfcfb}
 \definecolor{rule}{HTML}{d9d8d2}
+\definecolor{tint}{HTML}{edf3fb}
+\definecolor{grey}{HTML}{f3f2ee}
+\definecolor{titleblue}{HTML}{8fc0ff}
+\definecolor{titlemuted}{HTML}{c9d6ea}
 
 \definecolorstyle{tg}{}{
-  \colorlet{backgroundcolor}{paper}
-  \colorlet{framecolor}{paper}
-  \colorlet{titlefgcolor}{ink}
-  \colorlet{titlebgcolor}{paper}
-  \colorlet{blocktitlebgcolor}{paper}
-  \colorlet{blocktitlefgcolor}{tgblue}
-  \colorlet{blockbodybgcolor}{paper}
+  \colorlet{backgroundcolor}{white}
+  \colorlet{framecolor}{white}
+  \colorlet{titlefgcolor}{white}
+  \colorlet{titlebgcolor}{navy}
+  \colorlet{blocktitlebgcolor}{white}
+  \colorlet{blocktitlefgcolor}{navy}
+  \colorlet{blockbodybgcolor}{white}
   \colorlet{blockbodyfgcolor}{ink}
-  \colorlet{innerblocktitlebgcolor}{paper}
+  \colorlet{innerblocktitlebgcolor}{white}
   \colorlet{innerblocktitlefgcolor}{ink}
-  \colorlet{innerblockbodybgcolor}{paper}
+  \colorlet{innerblockbodybgcolor}{white}
   \colorlet{innerblockbodyfgcolor}{ink}
   \colorlet{notefgcolor}{ink}
-  \colorlet{notebgcolor}{paper}
+  \colorlet{notebgcolor}{white}
   \colorlet{noteframecolor}{rule}
 }
+% a block is its title, a rule and its body; block text starts 20 mm from the paper edge
 \defineblockstyle{plain}{titlewidthscale=1, bodywidthscale=1, titleleft, titleoffsetx=0pt, titleoffsety=0pt,
   bodyoffsetx=0pt, bodyoffsety=0pt, bodyverticalshift=0pt, roundedcorners=0, linewidth=0pt,
-  titleinnersep=6mm, bodyinnersep=6mm}{
-  \draw[rule, line width=1.2pt] ([yshift=-1mm]blocktitle.south west) -- ([yshift=-1mm]blocktitle.south east);
+  titleinnersep=4mm, bodyinnersep=4mm}{
+  \draw[tgblue, line width=3pt] ([xshift=4mm, yshift=1mm]blocktitle.south west) -- ([xshift=-4mm, yshift=1mm]blocktitle.south east);
 }
-\definetitlestyle{plaintitle}{width=\paperwidth, roundedcorners=0, linewidth=0pt, innersep=14mm,
-  titletotopverticalspace=0mm, titletoblockverticalspace=10mm}{
-  \draw[tgblue, line width=6pt] ([yshift=-2mm]\titleposleft, \titleposbottom) -- ([yshift=-2mm]\titleposright, \titleposbottom);
+\definetitlestyle{band}{width=874.4mm, roundedcorners=0, linewidth=0pt, innersep=12mm,
+  titletotopverticalspace=20mm, titletoblockverticalspace=8mm}{
+  \fill[navy, rounded corners=7mm] (\titleposleft, \titleposbottom) rectangle (\titleposright, \titlepostop);
 }
+\makeatletter
+\renewcommand{\TP@maketitle}{\raggedright\color{white}%
+  {\fontsize{86}{99}\selectfont\bfseries {\color{titleblue}\sys:} Efficient Grammar-Constrained Decoding\\
+   for Schema-Valid Tool Calling in MiniTorch\par}\vspace{7mm}%
+  {\fontsize{40}{48}\selectfont Boyao Wang \qquad Zhanqiu Guo\par}\vspace{2mm}%
+  {\fontsize{27}{33}\selectfont\color{titlemuted} Machine Learning Department, Carnegie Mellon University \quad\textbullet\quad
+   11-868 Large Language Model Systems, Fall 2026\par}}
+\makeatother
 \usecolorstyle{tg}
 \usebackgroundstyle{Empty}
-\usetitlestyle{plaintitle}
+\usetitlestyle{band}
 \useblockstyle{plain}
+\tikzposterlatexaffectionproofoff
+% block text is set ragged right: justified lines space badly at poster sizes. The strut gives every
+% title the same height, so the rules of neighbouring blocks line up
+\NewCommandCopy{\plainblock}{\block}
+\renewcommand{\block}[3][]{\plainblock[#1]{\strut #2}{\raggedright #3}}
 
-\lstset{basicstyle=\ttfamily\small\color{ink}, columns=fullflexible, keepspaces=true, showstringspaces=false, upquote=true,
-  frame=single, framerule=0.6pt, rulecolor=\color{rule}, xleftmargin=3mm, xrightmargin=3mm, aboveskip=4mm, belowskip=2mm}
+\newcommand{\code}[1]{{\ttfamily #1}}
+\newcommand{\dq}{\textquotedbl}
 
-% a headline number with its meaning
-\newcommand{\stat}[2]{\begin{minipage}[t]{0.31\linewidth}\raggedright
-  {\fontsize{70}{74}\selectfont\bfseries\color{tgblue}#1}\\[2mm]{\normalsize\color{muted}#2}\end{minipage}}
-
-\title{\sys{}: Efficient Grammar-Constrained Decoding for Schema-Valid Tool Calling in MiniTorch}
-\author{Boyao Wang \quad Zhanqiu Guo}
-\institute{Machine Learning Department, Carnegie Mellon University \quad \textbullet \quad 11-868 Large Language Model Systems, Fall 2026}
-
+% a headline number with its meaning (width of the card, number, text)
+\newcommand{\statcard}[3]{\begin{tikzpicture}\node[fill=tint, rounded corners=4mm, inner xsep=7mm, inner ysep=5.5mm]{%
+  \begin{minipage}[t][60mm][t]{\dimexpr#1-14mm\relax}\raggedright
+  {\fontsize{80}{80}\selectfont\bfseries\color{tgblue}#2\par}\vspace{3mm}{\normalsize\color{ink}#3\par}\end{minipage}};\end{tikzpicture}}
+% a takeaway (width of the card, headline, text)
+\newcommand{\takeaway}[3]{\begin{tikzpicture}\node[fill=tint, rounded corners=4mm, inner xsep=7mm, inner ysep=6mm]{%
+  \begin{minipage}[t][55mm][t]{\dimexpr#1-14mm\relax}\raggedright
+  {\Large\bfseries\color{navy}#2\par}\vspace{2.5mm}{\large\color{ink}#3\par}\end{minipage}};\end{tikzpicture}}
+% next-token chips of the masking example
+\newcommand{\okchip}[1]{\tikz[baseline=(c.base)]\node[draw=tgblue, line width=1.6pt, fill=white, rounded corners=2mm,
+  inner xsep=3mm, inner ysep=2.4mm](c){\normalsize\ttfamily\color{ink}#1\,{\footnotesize\color{tgblue}\faCheck}};}
+\newcommand{\nochip}[1]{\tikz[baseline=(c.base)]\node[draw=rule, line width=1.6pt, fill=white, rounded corners=2mm,
+  inner xsep=3mm, inner ysep=2.4mm](c){\normalsize\ttfamily\color{muted}#1\,{\footnotesize\color{muted}\faTimes}};}
+% numbered step of the pipeline
+\newcommand{\step}[2]{\tikz[baseline=(n.base)]\node[circle, fill=navy, inner sep=1.4mm, minimum size=13mm](n)
+  {\dgm\bfseries\color{white}#1};\hspace{3mm}{\Large\bfseries\color{navy}#2}}
+% text size inside the pipeline diagram
+\newcommand{\dgm}{\fontsize{26}{32.5}\selectfont}
 
 \begin{document}
-\maketitle[titletextscale=0.9]
+\maketitle
 
+%% ============================================================================ problem and method
 \begin{columns}
-%% ------------------------------------------------------------------------------------ column 1
-\column{0.27}
-\block{The Grammar of a Tool Call Has a Cost}{
-An agent acts through tool calls such as
-\texttt{\{\textquotedbl name\textquotedbl: \textquotedbl get\_weather\textquotedbl, \textquotedbl arguments\textquotedbl: \{...\}\}}. Each call must follow the JSON Schema of
-its tool. Grammar-constrained decoding guarantees this. At every step an engine masks the tokens
-that would break the grammar.
-
-This guarantee has two costs.
-\begin{itemize}
-\item A \textbf{mask at every decoding step}. Checking every token of the vocabulary takes
-  \naiveGMeanMs\ms{} per step for GPT-2, where a forward pass in PyTorch takes
-  \etoenoneHfForward\ms.
-\item A \textbf{grammar compilation for every request}. An agent sends its tool list with each
-  request, and the list changes.
-\end{itemize}
-}
-
-\block{What We Built}{
-\sys{} is a constrained decoding engine for a MiniTorch GPT-2, with a Python reference and a
-C++ core.
-\begin{itemize}
-\item It reimplements the token mask cache of XGrammar and the dispatch and just-in-time ideas of
-  XGrammar-2. Its masks are \textbf{bit-identical} to XGrammar 0.2.8 on \verifiedMaskSteps{} replayed
-  steps.
-\item Grammar rules are \textbf{named by the content} of the sub-schema they encode, so shared
-  fragments are compiled once.
-\item A \textbf{tool is compiled once per engine} and found again by the text of its definition.
-\item The argument grammar of a tool is \textbf{built when a call first enters it}.
-\end{itemize}
-}
-
-\block{Lazy Tool Grammars}{
-A call names one tool, so a request gets this grammar, in which \texttt{args\_k} has no body yet.
+\column{0.3333}
+\block{Tool Calls Need a Grammar}{
+An agent acts through tool calls, and each call must follow the JSON Schema of its tool.
+Grammar-constrained decoding guarantees this. At every step the engine masks the tokens that
+would break the grammar.
 
 \medskip
-{\ttfamily\normalsize\renewcommand{\arraystretch}{1.25}
-\begin{tabular}{@{\quad}l@{\ }l@{}}
-root & ::= head choice \\
-head & ::= '\{\textquotedbl name\textquotedbl: ' \\
-choice & ::= branch\_1 | ... | branch\_n \\
-branch\_k & ::= '\textquotedbl <name\_k>\textquotedbl ' tail\_k \\
-tail\_k & ::= ', \textquotedbl arguments\textquotedbl: ' args\_k '\}' \\
-\end{tabular}}
+\begin{tikzpicture}\node[fill=grey, rounded corners=4mm, inner sep=6mm, text width=\dimexpr\linewidth-12mm\relax, align=flush left]{%
+  {\small\color{muted} output so far, with the tools \code{get\_weather} and \code{get\_time}\par}\vspace{2.5mm}
+  {\large\ttfamily\frenchspacing \{\dq name\dq: \dq get\_w}{\color{tgblue}\rule[-2mm]{1.6mm}{10mm}}\par\vspace{4.5mm}
+  {\small\color{muted} next token\par}\vspace{3mm}
+  \okchip{eather}\hfill\okchip{e}\hfill\nochip{ind}\hfill\nochip{\dq}\hfill\nochip{\}}\par};
+\end{tikzpicture}
 
 \medskip
-When the parser first needs \texttt{args\_k}, the C++ core raises an exception before it commits
-anything. The Python layer compiles that tool and repeats the step. The cost of a request follows
-the tools that are \emph{called}, not the tools that are \emph{offered}.
-}
-
-\block{How We Measured}{
-All timings come from one workstation with a Ryzen 7 9800X3D and an RTX 5080. XGrammar 0.2.8 runs
-at its best thread setting, and every mask of our engines is checked against it while it is timed.
-}
-
-%% ------------------------------------------------------------------------------------ column 2
-\column{0.46}
-\block{Grammar Time per Request}{
-\stat{\scaleDynamicThirtyTwoTg\ms}{per request with 32 tools that change between requests.
-  XGrammar 0.2.8 needs \scaleDynamicThirtyTwoXgr\ms{} and llguidance \scaleDynamicThirtyTwoLlg\ms.}\hfill
-\stat{\ratioDynamicOneTwentyEightXgr\x}{less grammar time than XGrammar with 128 tools per request, and
-  \ratioDynamicOneTwentyEightLlg\x{} less than llguidance.}\hfill
-\stat{\ratioBfclXgr\x}{less than XGrammar on \bfclRequests{} real BFCL requests, where tool sets are
-  small and recur.}
-
-\vspace{10mm}
-\includegraphics[width=\linewidth]{figs/stream_scaling.pdf}
-
-\smallskip
-{\normalsize\color{muted} Compilation plus all masks of one call, for the GPT-2 vocabulary. XGrammar is
-shown at its best thread setting for every point.}
-}
-
-\block{Where the Time Went}{
-\includegraphics[width=\linewidth]{figs/compile_breakdown.pdf}
-
-\smallskip
-We profiled before optimizing. Most of a warm request was the schema compiler and the FOLLOW
-computation in Python, not the classification in C++. On new tools the classifier tried all 256
-first bytes at every position. A cache of compiled tools, FOLLOW sets on integers and a first-byte
-filter removed these costs, and lazy tool grammars removed the compilation of tools that are never
-called.
-}
-
-\block{What Each Mechanism Buys}{
-\begin{minipage}[c]{0.56\linewidth}
-{\normalsize\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{@{}lrrrrr@{}}
-\toprule
-32 tools, time in ms & static & dynamic & disjoint & cold & max mask \\
-\midrule
-\tabinput{gen/tab_ablation.tex}
-\bottomrule
-\end{tabular}}
-\end{minipage}\hfill
-\begin{minipage}[c]{0.4\linewidth}
-Lazy tool grammars are the largest effect when tools change and a loss when they do not.
-Widening FOLLOW sets lets the expensive string and number entries serve every grammar.
-The caches of tools and of whole grammars matter less once tools are lazy.
-\end{minipage}
-}
-
-%% ------------------------------------------------------------------------------------ column 3
-\column{0.27}
-\block{Masks Stay Cheap}{
-\centering\includegraphics[width=0.94\linewidth]{figs/mask_latency_poster.pdf}\par\raggedright
-
-\smallskip
-A cached mask takes about a microsecond. The slow steps of \sys{} build the argument grammar of
-a tool, and a decode loop can run them in parallel with the forward pass. With the PyTorch GPT-2
-the grammar costs \etoetgcppHfShare\% of a step.
-}
-
-\block{A Defect Found in XGrammar}{
-\centering\includegraphics[width=0.9\linewidth]{figs/xgr_threads.pdf}\par\raggedright
-
-\smallskip
-With its default of 8 compile threads, XGrammar was slower than with one thread on warm caches,
-because its compiler wakes a worker thread for every parser state. Our patch wakes each worker
-once. We prepared it for the upstream project.
-}
-
-\block{What We Learned}{
+The guarantee has two costs.
 \begin{itemize}
-\item The cost of constrained tool calling is the grammar work of a request, not the mask.
-\item That work was bookkeeping. The schema compiler, the FOLLOW sets and thread wake-ups cost
-  more than the classification they served.
-\item XGrammar stays faster on static tool sets, where laziness does not pay, and on real BFCL
-  requests our memory is of the same order as that of XGrammar.
+\item \textbf{A mask at every step.} Checking every token of the GPT-2 vocabulary in Python takes
+  \naiveGMeanMs\ms{} per step. A forward pass in PyTorch takes \etoenoneHfForward\ms.
+\item \textbf{A compilation for every request.} An agent sends its tool list with each request,
+  and the list changes.
 \end{itemize}
+}
+
+\column{0.6667}
+\block{How \sys{} Works}{
+\begin{tikzpicture}[x=1mm, y=1mm,
+  box/.style={fill=tint, rounded corners=4mm, inner sep=6mm, anchor=north west},
+  arr/.style={-{Latex[length=5.5mm, width=5mm]}, line width=2.6pt, color=navy}]
+  % the request
+  \node[draw=navy, line width=2pt, rounded corners=4mm, inner sep=5mm, anchor=north west]
+    (req) at (0, -22) {\begin{minipage}[t]{64mm}\raggedright{\Large\bfseries\color{navy} Request\par}\vspace{2mm}
+    {\dgm a prompt and a list of tools\par}\end{minipage}};
+  \node[anchor=north west, text width=76mm, align=flush left, inner sep=0] at (0, -77)
+    {\raggedright\normalsize\color{muted} The list is sent with every request, and it changes.};
+  % three stages
+  \node[box] (store) at (90, 0) {\begin{minipage}[t][75mm][t]{139.3mm}\raggedright\step{1}{Tool store}\par\vspace{4mm}
+    {\dgm A tool is cached under the text of its definition. Its arguments are compiled at most
+    once. Rules are named by content, so tools share fragments.\par}\end{minipage}};
+  \node[box] (gram) at (257.3, 0) {\begin{minipage}[t][75mm][t]{139.3mm}\raggedright\step{2}{Request grammar}\par\vspace{4mm}
+    {\dgm The grammar of a request only chooses a tool by its name. The arguments of a tool
+    get their grammar when a call first enters them.\par}\end{minipage}};
+  \node[box] (mask) at (424.6, 0) {\begin{minipage}[t][75mm][t]{139.3mm}\raggedright\step{3}{Matcher in C++}\par\vspace{4mm}
+    {\dgm A pushdown automaton follows the call. Masks are computed at first use and cached, and
+    wider FOLLOW sets share them across grammars.\par}\end{minipage}};
+  \draw[arr] (req.east) -- (req.east -| store.west);
+  \draw[arr] (store.east) -- (gram.west);
+  \draw[arr] (gram.east) -- (mask.west);
+  % the model
+  \node[fill=navy, rounded corners=4mm, inner sep=6mm, anchor=north west]
+    (model) at (424.6, -108) {\begin{minipage}[t]{139.3mm}\raggedright{\Large\bfseries\color{white} GPT-2 in MiniTorch\par}\vspace{2mm}
+    {\dgm\color{titlemuted} The mask is applied to the logits in C++.\par}\end{minipage}};
+  \draw[arr] ([xshift=2mm]mask.south) -- node[right=1.5mm, text=ink]{\dgm mask} ([xshift=2mm]model.north);
+  \draw[arr] ([xshift=42mm]model.north) -- node[right=1.5mm, text=ink]{\dgm token} ([xshift=42mm]mask.south);
+  % the lazy step
+  \draw[arr, color=tgblue] ([xshift=-50mm]mask.south) |- ([yshift=-11mm]gram.south) -- (gram.south);
+  \node[anchor=north west, text width=312mm, align=flush left, inner sep=0] at (90, -108)
+    {\raggedright{\large\color{tgblue}\bfseries Lazy tool grammars.} {\large The first call into a tool builds its
+     argument grammar, and the step is repeated. The cost of a request follows the tools that are
+     \emph{called}, not the tools that are \emph{offered}.}};
+\end{tikzpicture}
+
+\medskip
+{\color{tgblue}\faCheckCircle}\hspace{2.5mm}Every mask of our engines is \textbf{bit-identical} to XGrammar 0.2.8
+on \verifiedMaskSteps{} replayed decoding steps.
+
+\smallskip
+{\color{tgblue}\faCheckCircle}\hspace{2.5mm}With greedy GPT-2, \validBfclTgHf{} of \validBfclTgHfOf{} BFCL requests end in a
+\textbf{valid call} under the constraint, and none without it.
 }
 \end{columns}
+
+%% ============================================================================ the main result
+\block{Grammar Time per Request}{
+\begin{minipage}[c]{0.235\linewidth}
+\statcard{\linewidth}{\scaleDynamicThirtyTwoTg\ms}{per request with 32 tools that change between requests.
+  XGrammar needs \scaleDynamicThirtyTwoXgr\ms{} and llguidance \scaleDynamicThirtyTwoLlg\ms.}\\[5mm]
+\statcard{\linewidth}{\ratioDynamicOneTwentyEightXgr\x}{lower than XGrammar with 128 tools that change between requests,
+  and \ratioDynamicOneTwentyEightLlg\x{} lower than llguidance.}\\[5mm]
+\statcard{\linewidth}{\ratioBfclXgr\x}{lower than XGrammar on average over \bfclRequests{} real BFCL requests. A new
+  tool set is cheaper with us, a cached one with XGrammar.}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.745\linewidth}
+\includegraphics[width=\linewidth]{figs/poster_stream.pdf}
+\end{minipage}
+
+\vspace{5mm}
+{\normalsize\color{muted} Grammar time is the compilation plus all masks of one call, for the GPT-2 vocabulary.
+XGrammar is shown at its best thread setting for every point. It is the fastest engine when the tool set
+never changes.}
+}
+
+%% ============================================================================ three supporting results
+\begin{columns}
+\column{0.3333}
+\block{What Each Mechanism Buys}{
+\includegraphics[width=\linewidth]{figs/poster_ablation.pdf}
+
+\smallskip
+Each row removes one mechanism, with 32 tools per request. Lazy grammars are the largest gain when
+tools change. On a static tool set they are a loss, \ablfullStatic\ms{} against \ablnolazyStatic\ms{}
+without them. This is a separate run, so the full engine reads \ablfullDynamic\ms{} here and
+\scaleDynamicThirtyTwoTg\ms{} above.
+}
+
+\column{0.3333}
+\block{Masks Stay Cheap}{
+\centering\includegraphics[width=0.96\linewidth]{figs/poster_mask_latency.pdf}\par\raggedright
+
+\smallskip
+A cached mask takes about a microsecond. The slow steps of \sys{} build the argument grammar of a
+tool. The grammar is \etoetgcppHfShare\% of a \etoenoneHfForward\ms{} PyTorch step and \etoetgcppMtShare\% of a
+\etoenoneMtForward\ms{} MiniTorch step.
+}
+
+\column{0.3333}
+\block{A Defect Found in XGrammar}{
+\includegraphics[width=\linewidth]{figs/poster_xgr_threads.pdf}
+
+\smallskip
+On its main branch, XGrammar with its default of 8 compile threads takes \abBaseWarmEight\ms{} for a
+warm compile of 32 tools, and \abBaseWarmOne\ms{} with one thread. It wakes a worker for every parser
+state. Our patch wakes each worker once and takes \abFixWarmEight\ms.
+}
+\end{columns}
+
+%% ============================================================================ takeaways
+\block{What We Learned}{
+\takeaway{0.322\linewidth}{The cost is the grammar work}{Constrained tool calling pays for the grammar of
+  each request. Once a mask is cached, it takes about a microsecond.}\hfill
+\takeaway{0.322\linewidth}{That work was bookkeeping}{The schema compiler and FOLLOW sets of our mid-term
+  engine cost more than the masks they served. So do thread wake-ups in XGrammar. We profiled first.}\hfill
+\takeaway{0.322\linewidth}{Laziness has a price}{On a static tool set XGrammar stays faster,
+  \scaleStaticThirtyTwoXgr\ms{} against \scaleStaticThirtyTwoTg\ms. The slowest mask of a request
+  averages \maxMaskTg\ms{} for us and \maxMaskXgr\ms{} for XGrammar.}
+
+\medskip
+{\small\color{muted} Timings come from one workstation with a Ryzen 7 9800X3D and an RTX 5080 under WSL2. Baselines are
+XGrammar 0.2.8, llguidance 1.9.1 and Outlines-core 0.2.14. Real tool sets come from BFCL \code{live\_multiple}.}
+}
 \end{document}

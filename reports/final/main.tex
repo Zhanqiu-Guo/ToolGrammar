@@ -648,21 +648,21 @@ the store, to apply the lazy scheme to structural tags and to keep MiniTorch act
 the device.
 
 \section{Team Member Contributions}
-% DRAFT: the wording of this section is to be confirmed by both authors before submission.
 Zhanqiu Guo built the first version of the system. This includes the MiniTorch GPT-2 backbone
 and its inference optimizations (\texttt{toolgrammar/model}, \texttt{device\_pool.h}), the
 Stage 1 to Stage 3 engines in Python and the first C++ core (\texttt{toolgrammar/grammar},
 \texttt{core.cpp}), the benchmark harness and the mid-term evaluation and report draft.
 
-Boyao Wang reviewed the code and the mid-term report and fixed four defects with regression
-tests (\texttt{vocab\_trie.py}, \texttt{json\_schema.py}, \texttt{fast\_ops.py},
-\texttt{nn.py}). He carried out the final phase, which includes the like-for-like baselines and the
+Boyao Wang reviewed the mid-term version and carried out the final phase. This phase fixed four
+defects with regression tests (\texttt{vocab\_trie.py}, \texttt{json\_schema.py},
+\texttt{fast\_ops.py}, \texttt{nn.py}). It added the like-for-like baselines and the
 memory accounting (\texttt{xgrammar\_backend.py}, \texttt{external\_backends.py},
 \texttt{bench\_memory.py}), the C++ mask application and the overlap (\texttt{generate.py}),
-the profile and the compile-time optimizations (\texttt{dispatch.py}, \texttt{ir.py},
-\texttt{core.cpp}), the lazy tool grammars (\texttt{cpp.py}), the analysis of the XGrammar
-thread pool and its patch, the final evaluation (\texttt{run\_final.sh}), and this report and
-the poster.
+the compile-time optimizations (\texttt{dispatch.py}, \texttt{ir.py}, \texttt{core.cpp}) and
+the lazy tool grammars (\texttt{cpp.py}). It also covers the analysis of the XGrammar thread
+pool and its patch, the final evaluation (\texttt{run\_final.sh}), and the drafts of this
+report and the poster. The code, the raw measurements and the scripts that regenerate every
+table and figure are submitted as an archive with this report.
 
 \bibliography{reference}
 \bibliographystyle{mlsys2024}

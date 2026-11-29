@@ -7,14 +7,17 @@ missing is skipped. Engines keep the same color, marker and line style in every 
 """
 import _bootstrap  # noqa: F401
 import argparse
+import glob
 import json
 import os
 import re
+import subprocess
 from collections import defaultdict
 
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.font_manager  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
@@ -22,7 +25,7 @@ import numpy as np  # noqa: E402
 # deficiency; three hues are light on white, so every series also has its own marker and label).
 BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED = (
     "#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948")
-INK, MUTED, GRID = "#0b0b0b", "#52514e", "#d9d8d2"
+INK, MUTED, GRID, NEUTRAL = "#0b0b0b", "#52514e", "#d9d8d2", "#b5b4ae"
 
 # engine spec -> (label, color, marker, line style); identity never depends on the figure
 STYLE = {
@@ -94,7 +97,12 @@ def bfcl_window_median(rows, eng, window):
     return np.mean([[np.median(x[max(0, i - window + 1):i + 1]) for i in range(n)] for x in runs], axis=0)
 
 
-def fig_stream_scaling(run, out, metric="warm_total_ms", window=50):
+STREAM_TITLES = {"static": "Static tool set", "dynamic": "Dynamic tool sets", "disjoint": "Disjoint tool sets",
+                 "bfcl": "BFCL stream"}
+
+
+def fig_stream_scaling(run, out, metric="warm_total_ms", window=50, name="stream_scaling", figsize=(7.0, 1.95),
+                       titles=STREAM_TITLES, labels=None):
     rows = [r for r in load(run, "stream_main.jsonl") if r["tokenizer"] == "gpt2"]
     if not rows:
         return
@@ -102,11 +110,11 @@ def fig_stream_scaling(run, out, metric="warm_total_ms", window=50):
     ns = sorted({k[2] for k in agg})
     series = ["cached_cpp", "xgrammar", "llguidance", "toolgrammar_cpp@lazy_tools=false", "toolgrammar_cpp"]
     bfcl = [r for r in load(run, "stream_bfcl.jsonl") if r["tokenizer"] == "gpt2" and r["mode"] == "native"]
-    fig, axes = plt.subplots(1, 4 if bfcl else 3, figsize=(7.0, 1.95), sharey=True)
-    titles = {"static": "Static tool set", "dynamic": "Dynamic tool sets", "disjoint": "Disjoint tool sets"}
+    fig, axes = plt.subplots(1, 4 if bfcl else 3, figsize=figsize, sharey=True)
     for ax, mode in zip(axes, ("static", "dynamic", "disjoint")):
         for eng in series:
             label, color, marker, ls = STYLE[eng]
+            label = (labels or {}).get(eng, label)
             if eng == "xgrammar":       # XGrammar at its best thread count, per point
                 ys = [min((agg[(mode, v, n)][0] for v in XGR_VARIANTS if (mode, v, n) in agg), default=np.nan) for n in ns]
                 label = "XGrammar 0.2.8 (best thread count)"
@@ -126,7 +134,7 @@ def fig_stream_scaling(run, out, metric="warm_total_ms", window=50):
                 continue
             _, color, _, ls = STYLE[eng]
             ax.plot(np.arange(1, len(med) + 1), med, color=color, linestyle=ls)
-        ax.set_title("BFCL stream", loc="left")
+        ax.set_title(titles["bfcl"], loc="left")
         ax.set_xlabel("Request number")
     axes[0].set_ylabel("Grammar time per request (ms)")
     axes[0].yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
@@ -134,7 +142,7 @@ def fig_stream_scaling(run, out, metric="warm_total_ms", window=50):
     fig.legend(handles[::-1], labels[::-1], loc="lower center", ncol=5, bbox_to_anchor=(0.5, -0.09), columnspacing=1.2,
                handlelength=2.4)
     fig.tight_layout(w_pad=0.6)
-    save(fig, out, "stream_scaling")
+    save(fig, out, name)
 
 
 # ------------------------------------------------------------------ per-step mask latency distribution
@@ -169,7 +177,8 @@ def fig_mask_latency(run, out, tools="bfcl:multiple:32"):
     save(fig, out, "mask_latency")
 
 
-def fig_mask_latency_poster(run, out, tools="bfcl:multiple:32", tk="gpt2", name="mask_latency_poster", figsize=(3.6, 2.5)):
+def fig_mask_latency_poster(run, out, tools="bfcl:multiple:32", tk="gpt2", name="poster_mask_latency", figsize=(3.5, 2.3),
+                            labels=None, legend_below=False):
     """One-panel version of the latency distribution, for a poster column or a report column."""
     rows = [r for r in load(run, "mask_json.jsonl") + load(run, "mask_external.jsonl")
             if r.get("tools") == tools and r.get("mask_us_pcts") and r.get("status", "ok") == "ok" and r["tokenizer"] == tk]
@@ -183,14 +192,19 @@ def fig_mask_latency_poster(run, out, tools="bfcl:multiple:32", tk="gpt2", name=
         if not curves:
             continue
         label, color, _, ls = STYLE["xgrammar" if eng.startswith("xgrammar") else eng]
-        ax.plot(np.mean(curves, axis=0)[1:100], pct[1:100], color=color, linestyle=ls, label=label)
+        ax.plot(np.mean(curves, axis=0)[1:100], pct[1:100], color=color, linestyle=ls, label=(labels or {}).get(eng, label))
     ax.set_xscale("log")
     ax.set_xlabel("Time of one mask (µs), GPT-2 vocabulary")
     ax.set_ylabel("Percentile of decoding steps")
     ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
     ax.set_yticks([1, 25, 50, 75, 99])
-    handles, labels = ax.get_legend_handles_labels()
-    ax.legend(handles[::-1], labels[::-1], loc="lower right")
+    handles, names = ax.get_legend_handles_labels()
+    if legend_below:                    # under the axes, so that the legend covers neither a curve nor a grid line
+        fig.tight_layout()
+        fig.legend(handles[::-1], names[::-1], loc="upper center", ncol=3, bbox_to_anchor=(0.54, 0.02), columnspacing=1.2,
+                   handlelength=2.0)
+    else:
+        ax.legend(handles[::-1], names[::-1], loc="lower right")
     save(fig, out, name)
 
 
@@ -257,12 +271,12 @@ def parse_ab(path):
     return out
 
 
-def fig_xgr_threads(run, out):
+def fig_xgr_threads(run, out, name="xgr_threads", figsize=(3.35, 1.7)):
     path = os.path.join(run, "xgrammar_upstream", "ab_gpt2_32.txt")
     if not os.path.exists(path):
         return
     data = parse_ab(path)
-    fig, axes = plt.subplots(1, 2, figsize=(3.35, 1.7), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=figsize, sharey=True)
     for ax, col, title in zip(axes, (0, 1), ("Cold compile", "Warm compile")):
         for build, label, color, marker in (("base", "XGrammar main", ORANGE, "D"), ("fix", "with our patch", BLUE, "o")):
             ts = sorted(data.get(build, {}))
@@ -276,7 +290,7 @@ def fig_xgr_threads(run, out):
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.1), handlelength=2.4)
     fig.tight_layout(w_pad=0.5)
-    save(fig, out, "xgr_threads")
+    save(fig, out, name)
 
 
 # ------------------------------------------------------------------ grammar time inside a decode step
@@ -344,6 +358,66 @@ def fig_bfcl_stream(run, out, window=50):
     save(fig, out, "bfcl_stream")
 
 
+# ------------------------------------------------------------------ poster figures (36 x 42 in, portrait)
+# The poster includes its figures at three times their size here, so 7.5 pt text prints at about 22 pt.
+POSTER_TITLES = {"static": "Same tools in every request", "dynamic": "Tools change between requests",
+                 "disjoint": "Every tool is new", "bfcl": "BFCL stream, median of last 50"}
+# a visitor has not read the report, so the variants are named by what they lack
+POSTER_LABELS = {"toolgrammar_cpp@lazy_tools=false": "ToolGrammar, no lazy grammars",
+                 "toolgrammar_cpp_eager": "ToolGrammar, nothing lazy",
+                 "cached_cpp": "Mask cache only (no sharing)"}
+# the rows of the ablation table that remove exactly one mechanism and change the warm request
+POSTER_ABLATION = [("ToolGrammar", "toolgrammar_cpp"),
+                   ("no lazy grammars", "toolgrammar_cpp@lazy_tools=false"),
+                   ("no FOLLOW widening", "toolgrammar_cpp@widen_follow=false"),
+                   ("no per-tool cache", "toolgrammar_cpp@tool_cache_size=0")]
+
+
+def poster_style():
+    """The poster text is set in Fira Sans. Its figures use the same family when TeX Live provides it. The
+    font is embedded as Type 3, because matplotlib cannot embed an OpenType CFF font as Type 42."""
+    try:
+        path = subprocess.run(["kpsewhich", "FiraSans-Regular.otf"], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        path = ""
+    if not path:
+        return
+    for font in glob.glob(os.path.join(os.path.dirname(path), "FiraSans-*.otf")):
+        matplotlib.font_manager.fontManager.addfont(font)
+    plt.rcParams.update({"font.family": "Fira Sans", "pdf.fonttype": 3})
+
+
+def fig_ablation_poster(run, out, n_tools=32, overlap="medium", name="poster_ablation", figsize=(3.5, 1.8)):
+    """Grammar time per request with one mechanism removed at a time (the rows of the ablation table)."""
+    rows = [r for r in load(run, "stream_ablation.jsonl") if r["n_tools"] == n_tools and r["overlap"] == overlap]
+    if not rows:
+        return
+    agg = mean_by(rows, ("mode", "engine"), "warm_total_ms")
+    fig, axes = plt.subplots(1, 2, figsize=figsize, sharey=True, sharex=True)
+    for ax, mode in zip(axes, ("dynamic", "disjoint")):
+        for y, (_, eng) in enumerate(POSTER_ABLATION[::-1]):
+            v = agg[(mode, eng)][0]
+            ax.barh(y, v, height=0.64, color=BLUE if eng == "toolgrammar_cpp" else NEUTRAL)
+            ax.text(v, y, f" {v:.2f}" if v < 10 else f" {v:.1f}", va="center", ha="left", color=INK, fontsize=6.8)
+        ax.set_title(POSTER_TITLES[mode].replace(" between requests", ""), loc="left")
+        ax.set_xlabel("Grammar time (ms)")
+        ax.grid(axis="y", visible=False)
+    axes[0].set_yticks(range(len(POSTER_ABLATION)))
+    axes[0].set_yticklabels([label for label, _ in POSTER_ABLATION[::-1]])
+    axes[0].get_yticklabels()[-1].set_fontweight("semibold")
+    axes[0].set_xlim(0, axes[0].get_xlim()[1] * 1.25)
+    fig.tight_layout(w_pad=0.6)
+    save(fig, out, name)
+
+
+def poster_figures(run, out):
+    poster_style()
+    fig_stream_scaling(run, out, name="poster_stream", figsize=(8.4, 2.7), titles=POSTER_TITLES, labels=POSTER_LABELS)
+    fig_ablation_poster(run, out)
+    fig_mask_latency_poster(run, out, name="poster_mask_latency", figsize=(3.5, 1.75), labels=POSTER_LABELS, legend_below=True)
+    fig_xgr_threads(run, out, name="poster_xgr_threads", figsize=(3.5, 1.85))
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("run", help="results directory written by scripts/run_final.sh")
@@ -351,10 +425,11 @@ def main():
     args = p.parse_args()
     out = args.out or os.path.join(args.run, "figs")
     setup_style()
-    for fig in (fig_stream_scaling, fig_mask_latency, fig_mask_latency_poster, fig_compile_breakdown, fig_xgr_threads,
-                fig_e2e_step, fig_bfcl_stream):
+    for fig in (fig_stream_scaling, fig_mask_latency, fig_compile_breakdown, fig_xgr_threads, fig_e2e_step,
+                fig_bfcl_stream):
         fig(args.run, out)
     fig_mask_latency_poster(args.run, out, name="mask_latency_col", figsize=(3.35, 1.8))
+    poster_figures(args.run, out)       # last: it changes the font
 
 
 if __name__ == "__main__":

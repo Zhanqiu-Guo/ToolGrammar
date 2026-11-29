@@ -39,8 +39,9 @@ upstream XGrammar with and without our thread-pool patch (`xgrammar_upstream/`).
 
 - All engines receive the tool definitions as standard JSON Schema without documentation keys and
   without value constraints (bounds, patterns), which our schema subset does not cover.
-- Mask benchmarks replay tokenized valid calls without a model. Every mask of our engines and of
-  XGrammar is compared bit for bit with XGrammar while it is timed (473,741 steps), and a
+- Mask benchmarks replay tokenized valid calls without a model. Every mask of our engines is
+  compared bit for bit with XGrammar while it is timed (358,518 steps; the rows of XGrammar itself
+  pass through the same check and are not counted), and a
   separate pass repeats the request streams with the same check (154,689 steps,
   `stream_verify.jsonl`). llguidance, Outlines and lm-format-enforcer generate their own JSON
   layout, so the requirement for them is that they accept our valid calls. lm-format-enforcer
