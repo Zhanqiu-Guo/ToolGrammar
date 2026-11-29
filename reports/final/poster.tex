@@ -3,7 +3,7 @@
 % edge, so the page is built at its final size and all content stays 20 mm inside it.
 % Numbers and figures are generated: gen/numbers.tex comes from scripts/make_tables.py and
 % figs/poster_*.pdf from scripts/make_figures.py.
-\documentclass[25pt, a0paper, portrait, margin=0mm, innermargin=16mm, blockverticalspace=14mm,
+\documentclass[25pt, a0paper, portrait, margin=0mm, innermargin=16mm, blockverticalspace=12.5mm,
   colspace=12mm, subcolspace=8mm]{tikzposter}
 
 % tikzposter only knows the A sizes, so the page size and the widths derived from it are set again
@@ -240,7 +240,8 @@ and \etoetgcppMtShare\% of a \etoenoneMtForward\ms{} MiniTorch step.
 \smallskip
 With its default of 8 compile threads, the main branch of XGrammar takes \abBaseWarmEight\ms{} for a
 warm compile of 32 tools, against \abBaseWarmOne\ms{} with one thread. The cause is one wake-up per
-parser state. Our patch wakes each worker once and takes \abFixWarmEight\ms.
+parser state. Our fix, submitted upstream as pull request 1111, wakes each worker once and takes
+\abFixWarmEight\ms.
 }
 \end{columns}
 
