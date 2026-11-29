@@ -3,7 +3,7 @@
 % edge, so the page is built at its final size and all content stays 20 mm inside it.
 % Numbers and figures are generated: gen/numbers.tex comes from scripts/make_tables.py and
 % figs/poster_*.pdf from scripts/make_figures.py.
-\documentclass[25pt, a0paper, portrait, margin=0mm, innermargin=16mm, blockverticalspace=10.5mm,
+\documentclass[25pt, a0paper, portrait, margin=0mm, innermargin=16mm, blockverticalspace=14mm,
   colspace=12mm, subcolspace=8mm]{tikzposter}
 
 % tikzposter only knows the A sizes, so the page size and the widths derived from it are set again
@@ -72,7 +72,7 @@
   titleinnersep=4mm, bodyinnersep=4mm}{
   \draw[tgblue, line width=3pt] ([xshift=4mm, yshift=1mm]blocktitle.south west) -- ([xshift=-4mm, yshift=1mm]blocktitle.south east);
 }
-\definetitlestyle{band}{width=874.4mm, roundedcorners=0, linewidth=0pt, innersep=12mm,
+\definetitlestyle{band}{width=874.4mm, roundedcorners=0, linewidth=0pt, innersep=13mm,
   titletotopverticalspace=20mm, titletoblockverticalspace=8mm}{
   \fill[navy, rounded corners=7mm] (\titleposleft, \titleposbottom) rectangle (\titleposright, \titlepostop);
 }
@@ -122,10 +122,10 @@
 %% ============================================================================ problem and method
 \begin{columns}
 \column{0.3333}
-\block{Tool Calls Need a Grammar}{
+\block{Grammar-Constrained Tool Calling}{
 An agent acts through tool calls, and each call must follow the JSON Schema of its tool.
-Grammar-constrained decoding guarantees this. At every step the engine masks the tokens that
-would break the grammar.
+Grammar-constrained decoding guarantees this by masking, at every decoding step, the tokens
+that would break the grammar.
 
 \medskip
 \begin{tikzpicture}\node[fill=grey, rounded corners=4mm, inner sep=6mm, text width=\dimexpr\linewidth-12mm\relax, align=flush left]{%
@@ -136,17 +136,14 @@ would break the grammar.
 \end{tikzpicture}
 
 \medskip
-The guarantee has two costs.
-\begin{itemize}
-\item \textbf{A mask at every step.} Checking every token of the GPT-2 vocabulary in Python takes
-  \naiveGMeanMs\ms{} per step. A forward pass in PyTorch takes \etoenoneHfForward\ms.
-\item \textbf{A compilation for every request.} An agent sends its tool list with each request,
-  and the list changes.
-\end{itemize}
+The guarantee has two costs. The first is \textbf{a mask at every step}. Checking every token of
+the GPT-2 vocabulary in Python takes \naiveGMeanMs\ms{} per step, against \etoenoneHfForward\ms{} for
+a forward pass in PyTorch. The second is \textbf{a compilation for every request}, because the tool
+list changes between requests.
 }
 
 \column{0.6667}
-\block{How \sys{} Works}{
+\block{Design of \sys{}}{
 \begin{tikzpicture}[x=1mm, y=1mm,
   box/.style={fill=tint, rounded corners=4mm, inner sep=6mm, anchor=north west},
   arr/.style={-{Latex[length=5.5mm, width=5mm]}, line width=2.6pt, color=navy}]
@@ -159,13 +156,13 @@ The guarantee has two costs.
   % three stages
   \node[box] (store) at (90, 0) {\begin{minipage}[t][75mm][t]{139.3mm}\raggedright\step{1}{Tool store}\par\vspace{4mm}
     {\dgm A tool is cached under the text of its definition. Its arguments are compiled at most
-    once. Rules are named by content, so tools share fragments.\par}\end{minipage}};
+    once. Grammar rules are named by content, so tools share fragments.\par}\end{minipage}};
   \node[box] (gram) at (257.3, 0) {\begin{minipage}[t][75mm][t]{139.3mm}\raggedright\step{2}{Request grammar}\par\vspace{4mm}
     {\dgm The grammar of a request only chooses a tool by its name. The arguments of a tool
     get their grammar when a call first enters them.\par}\end{minipage}};
   \node[box] (mask) at (424.6, 0) {\begin{minipage}[t][75mm][t]{139.3mm}\raggedright\step{3}{Matcher in C++}\par\vspace{4mm}
-    {\dgm A pushdown automaton follows the call. Masks are computed at first use and cached, and
-    wider FOLLOW sets share them across grammars.\par}\end{minipage}};
+    {\dgm A pushdown automaton follows the call and caches each mask at first use. Widening FOLLOW
+    sets (what may follow a rule) lets grammars share masks.\par}\end{minipage}};
   \draw[arr] (req.east) -- (req.east -| store.west);
   \draw[arr] (store.east) -- (gram.west);
   \draw[arr] (gram.east) -- (mask.west);
@@ -178,9 +175,9 @@ The guarantee has two costs.
   % the lazy step
   \draw[arr, color=tgblue] ([xshift=-50mm]mask.south) |- ([yshift=-11mm]gram.south) -- (gram.south);
   \node[anchor=north west, text width=312mm, align=flush left, inner sep=0] at (90, -108)
-    {\raggedright{\large\color{tgblue}\bfseries Lazy tool grammars.} {\large The first call into a tool builds its
-     argument grammar, and the step is repeated. The cost of a request follows the tools that are
-     \emph{called}, not the tools that are \emph{offered}.}};
+    {\raggedright\large With {\color{tgblue}\bfseries lazy tool grammars}, the first call into a tool builds its
+     argument grammar, and the decoding step is repeated. The cost of a request follows the tools that
+     are \emph{called}, not the tools that are \emph{offered}.};
 \end{tikzpicture}
 
 \medskip
@@ -188,7 +185,7 @@ The guarantee has two costs.
 on \verifiedMaskSteps{} replayed decoding steps.
 
 \smallskip
-{\color{tgblue}\faCheckCircle}\hspace{2.5mm}With greedy GPT-2, \validBfclTgHf{} of \validBfclTgHfOf{} BFCL requests end in a
+{\color{tgblue}\faCheckCircle}\hspace{2.5mm}With greedy GPT-2, \validBfclTgHf{} of \validBfclTgHfOf{} requests from the BFCL benchmark end in a
 \textbf{valid call} under the constraint, and none without it.
 }
 \end{columns}
@@ -200,8 +197,8 @@ on \verifiedMaskSteps{} replayed decoding steps.
   XGrammar needs \scaleDynamicThirtyTwoXgr\ms{} and llguidance \scaleDynamicThirtyTwoLlg\ms.}\\[5mm]
 \statcard{\linewidth}{\ratioDynamicOneTwentyEightXgr\x}{lower than XGrammar with 128 tools that change between requests,
   and \ratioDynamicOneTwentyEightLlg\x{} lower than llguidance.}\\[5mm]
-\statcard{\linewidth}{\ratioBfclXgr\x}{lower than XGrammar on average over \bfclRequests{} real BFCL requests. A new
-  tool set is cheaper with us, a cached one with XGrammar.}
+\statcard{\linewidth}{\ratioBfclXgr\x}{lower than XGrammar on average over \bfclRequests{} real BFCL requests. New
+  tool sets are cheaper with us, and cached ones with XGrammar.}
 \end{minipage}\hfill
 \begin{minipage}[c]{0.745\linewidth}
 \includegraphics[width=\linewidth]{figs/poster_stream.pdf}
@@ -216,24 +213,24 @@ never changes.}
 %% ============================================================================ three supporting results
 \begin{columns}
 \column{0.3333}
-\block{What Each Mechanism Buys}{
+\block{Contribution of Each Mechanism}{
 \includegraphics[width=\linewidth]{figs/poster_ablation.pdf}
 
 \smallskip
-Each row removes one mechanism, with 32 tools per request. Lazy grammars are the largest gain when
-tools change. On a static tool set they are a loss, \ablfullStatic\ms{} against \ablnolazyStatic\ms{}
-without them. This is a separate run, so the full engine reads \ablfullDynamic\ms{} here and
-\scaleDynamicThirtyTwoTg\ms{} above.
+Each gray row removes one mechanism, with 32 tools per request. Lazy grammars give the largest gain
+when tools change. However, on a static tool set they are a loss, \ablfullStatic\ms{} against
+\ablnolazyStatic\ms{} without them. The ablation is a separate run, so the full engine measures
+\ablfullDynamic\ms{} here and \scaleDynamicThirtyTwoTg\ms{} above.
 }
 
 \column{0.3333}
-\block{Masks Stay Cheap}{
+\block{Mask Latency}{
 \centering\includegraphics[width=0.96\linewidth]{figs/poster_mask_latency.pdf}\par\raggedright
 
 \smallskip
-A cached mask takes about a microsecond. The slow steps of \sys{} build the argument grammar of a
-tool. The grammar is \etoetgcppHfShare\% of a \etoenoneHfForward\ms{} PyTorch step and \etoetgcppMtShare\% of a
-\etoenoneMtForward\ms{} MiniTorch step.
+A cached mask takes about a microsecond. The slow steps of \sys{} are the ones that build the
+argument grammar of a tool. The grammar costs \etoetgcppHfShare\% of a \etoenoneHfForward\ms{} PyTorch step
+and \etoetgcppMtShare\% of a \etoenoneMtForward\ms{} MiniTorch step.
 }
 
 \column{0.3333}
@@ -241,20 +238,21 @@ tool. The grammar is \etoetgcppHfShare\% of a \etoenoneHfForward\ms{} PyTorch st
 \includegraphics[width=\linewidth]{figs/poster_xgr_threads.pdf}
 
 \smallskip
-On its main branch, XGrammar with its default of 8 compile threads takes \abBaseWarmEight\ms{} for a
-warm compile of 32 tools, and \abBaseWarmOne\ms{} with one thread. It wakes a worker for every parser
-state. Our patch wakes each worker once and takes \abFixWarmEight\ms.
+With its default of 8 compile threads, the main branch of XGrammar takes \abBaseWarmEight\ms{} for a
+warm compile of 32 tools, against \abBaseWarmOne\ms{} with one thread. The cause is one wake-up per
+parser state. Our patch wakes each worker once and takes \abFixWarmEight\ms.
 }
 \end{columns}
 
 %% ============================================================================ takeaways
-\block{What We Learned}{
-\takeaway{0.322\linewidth}{The cost is the grammar work}{Constrained tool calling pays for the grammar of
-  each request. Once a mask is cached, it takes about a microsecond.}\hfill
-\takeaway{0.322\linewidth}{That work was bookkeeping}{The schema compiler and FOLLOW sets of our mid-term
-  engine cost more than the masks they served. So do thread wake-ups in XGrammar. We profiled first.}\hfill
-\takeaway{0.322\linewidth}{Laziness has a price}{On a static tool set XGrammar stays faster,
-  \scaleStaticThirtyTwoXgr\ms{} against \scaleStaticThirtyTwoTg\ms. The slowest mask of a request
+\block{Takeaways}{
+\takeaway{0.322\linewidth}{Source of the Cost}{Once a mask is cached, it takes about a microsecond. The
+  cost that remains in constrained tool calling is the grammar work of each request.}\hfill
+\takeaway{0.322\linewidth}{Bookkeeping Overhead}{The schema compiler and FOLLOW sets of our mid-term
+  engine cost more than the masks they served. So do thread wake-ups in XGrammar. We profiled before
+  optimizing.}\hfill
+\takeaway{0.322\linewidth}{Price of Laziness}{On a static tool set XGrammar stays faster,
+  \scaleStaticThirtyTwoXgr\ms{} against our \scaleStaticThirtyTwoTg\ms. The slowest mask of a request
   averages \maxMaskTg\ms{} for us and \maxMaskXgr\ms{} for XGrammar.}
 
 \medskip

@@ -271,13 +271,13 @@ def parse_ab(path):
     return out
 
 
-def fig_xgr_threads(run, out, name="xgr_threads", figsize=(3.35, 1.7)):
+def fig_xgr_threads(run, out, name="xgr_threads", figsize=(3.35, 1.7), titles=("Cold compile", "Warm compile")):
     path = os.path.join(run, "xgrammar_upstream", "ab_gpt2_32.txt")
     if not os.path.exists(path):
         return
     data = parse_ab(path)
     fig, axes = plt.subplots(1, 2, figsize=figsize, sharey=True)
-    for ax, col, title in zip(axes, (0, 1), ("Cold compile", "Warm compile")):
+    for ax, col, title in zip(axes, (0, 1), titles):
         for build, label, color, marker in (("base", "XGrammar main", ORANGE, "D"), ("fix", "with our patch", BLUE, "o")):
             ts = sorted(data.get(build, {}))
             ax.plot(ts, [data[build][t][col] for t in ts], color=color, marker=marker, markeredgecolor="white",
@@ -365,7 +365,7 @@ POSTER_TITLES = {"static": "Same tools in every request", "dynamic": "Tools chan
 # a visitor has not read the report, so the variants are named by what they lack
 POSTER_LABELS = {"toolgrammar_cpp@lazy_tools=false": "ToolGrammar, no lazy grammars",
                  "toolgrammar_cpp_eager": "ToolGrammar, nothing lazy",
-                 "cached_cpp": "Mask cache only (no sharing)"}
+                 "cached_cpp": "ToolGrammar, mask cache only"}
 # the rows of the ablation table that remove exactly one mechanism and change the warm request
 POSTER_ABLATION = [("ToolGrammar", "toolgrammar_cpp"),
                    ("no lazy grammars", "toolgrammar_cpp@lazy_tools=false"),
@@ -415,7 +415,8 @@ def poster_figures(run, out):
     fig_stream_scaling(run, out, name="poster_stream", figsize=(8.4, 2.7), titles=POSTER_TITLES, labels=POSTER_LABELS)
     fig_ablation_poster(run, out)
     fig_mask_latency_poster(run, out, name="poster_mask_latency", figsize=(3.5, 1.75), labels=POSTER_LABELS, legend_below=True)
-    fig_xgr_threads(run, out, name="poster_xgr_threads", figsize=(3.5, 1.85))
+    fig_xgr_threads(run, out, name="poster_xgr_threads", figsize=(3.5, 1.85),
+                    titles=("Cold compile (cache off)", "Warm compile (cache on)"))
 
 
 def main():
