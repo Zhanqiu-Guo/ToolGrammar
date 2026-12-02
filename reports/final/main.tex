@@ -90,8 +90,9 @@ only tokens that keep the output valid can be chosen.
 The mask is a systems problem for two reasons. First, it sits on the critical path of every
 decoding step. A naive engine runs every token of the vocabulary through the parser. In our
 implementation, this takes \naiveGMeanMs\ms{} per step for the 50K tokens of GPT-2, while a
-forward pass of GPT-2 in PyTorch takes only \etoenoneHfForward\ms. Second, the grammar is not
-static. An agent framework sends its tool list with every request, and the list changes as
+forward pass of GPT-2 in PyTorch takes only \etoenoneHfForward\ms. Engines such as XGrammar
+therefore compile the grammar in advance, after which a mask takes about a microsecond.
+Second, the grammar is not static. An agent framework sends its tool list with every request, and the list changes as
 tools are added or selected. As a result, an engine that compiles one grammar per request
 repeats almost all of its work, and an engine that precomputes the masks of every tool pays for
 tools that the call never uses.
@@ -179,7 +180,8 @@ We first describe the mask cache, which follows XGrammar. The JSON Schema compil
 grammar over bytes with literals, character classes and rule references, and the matcher is a
 pushdown automaton whose state is a set of stacks. We call a place inside a rule a position.
 At compile time, we classify every token at every position, without knowing which rule called
-the current one. A token is accepted if some path consumes it inside the rule, rejected if
+the current one. Since a token is a string of several bytes, it can end inside the rule or run
+past its end. A token is accepted if some path consumes it inside the rule, rejected if
 every path fails inside the rule, and context-dependent if it only survives by leaving the
 rule. To classify efficiently, we walk a byte trie of the vocabulary, so that a prefix that
 fails rejects every token below it. Moreover, a path that leaves rule $r$ can only continue
@@ -216,7 +218,9 @@ tail_k   ::= ", \"arguments\": " args_k "}"
 This grammar accepts the same language as the complete tool-call schema, in which the
 arguments must belong to the tool that was named. We call this coupling of the name and the
 arguments dispatch. At compile time, we classify only the positions of the head and of the
-tool names. When the parser first has to enter \texttt{args\_k}, the C++ core raises an
+tool names. The engine does not need to know in advance which tool will be called, because the
+model writes the name before the arguments. When the parser first has to enter
+\texttt{args\_k}, the C++ core raises an
 exception before it commits anything. The Python layer then compiles the argument grammar of
 that tool and classifies its positions, and the interrupted operation is repeated. As a
 result, the cost of a request follows the tools that are called and not the tools that are
