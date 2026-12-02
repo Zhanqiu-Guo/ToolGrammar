@@ -38,8 +38,8 @@
 \input{gen/numbers}
 
 % colours shared with the figures
-\definecolor{tgblue}{HTML}{2a78d6}
-\definecolor{xgorange}{HTML}{eb6834}
+\definecolor{tgblue}{HTML}{0072B2}
+\definecolor{xgorange}{HTML}{D55E00}
 \definecolor{navy}{HTML}{10294d}
 \definecolor{ink}{HTML}{0b0b0b}
 \definecolor{muted}{HTML}{52514e}
@@ -127,19 +127,19 @@ An agent acts through tool calls, and each call must follow the JSON Schema of i
 Grammar-constrained decoding guarantees this by masking, at every decoding step, the tokens
 that would break the grammar.
 
-\medskip
-\begin{tikzpicture}\node[fill=grey, rounded corners=4mm, inner sep=6mm, text width=\dimexpr\linewidth-12mm\relax, align=flush left]{%
-  {\small\color{muted} output so far, with the tools \code{get\_weather} and \code{get\_time}\par}\vspace{2.5mm}
-  {\large\ttfamily\frenchspacing \{\dq name\dq: \dq get\_w}{\color{tgblue}\rule[-2mm]{1.6mm}{10mm}}\par\vspace{4.5mm}
-  {\small\color{muted} next token\par}\vspace{3mm}
-  \okchip{eather}\hfill\okchip{e}\hfill\nochip{ind}\hfill\nochip{\dq}\hfill\nochip{\}}\par};
+\smallskip
+\begin{tikzpicture}\node[fill=grey, rounded corners=4mm, inner xsep=6mm, inner ysep=4.5mm, text width=\dimexpr\linewidth-12mm\relax, align=flush left]{%
+  {\small\color{muted} output so far, with the tools \code{get\_weather} and \code{get\_time}\par}\vspace{1.5mm}
+  {\large\ttfamily\frenchspacing \{\dq name\dq: \dq get\_}{\color{tgblue}\rule[-2mm]{1.6mm}{10mm}}\par\vspace{3mm}
+  {\small\color{muted} next token\par}\vspace{2mm}
+  \okchip{weather}\hfill\okchip{time}\hfill\nochip{wind}\hfill\nochip{\dq}\hfill\nochip{\}}\par};
 \end{tikzpicture}
 
-\medskip
-The guarantee has two costs. The first is \textbf{a mask at every step}. Checking every token of
-the GPT-2 vocabulary in Python takes \naiveGMeanMs\ms{} per step, against \etoenoneHfForward\ms{} for
-a forward pass in PyTorch. The second is \textbf{a compilation for every request}, because the tool
-list changes between requests.
+\smallskip
+The guarantee costs time. Checking every token of the GPT-2 vocabulary in Python takes
+\naiveGMeanMs\ms{} per step, against \etoenoneHfForward\ms{} for a forward pass in PyTorch. Engines
+such as XGrammar \textbf{compile the grammar in advance}, and a mask then takes about a microsecond.
+However, the tool list changes between requests, so \textbf{every request pays a compilation}.
 }
 
 \column{0.6667}
@@ -205,9 +205,9 @@ on \verifiedMaskSteps{} replayed decoding steps.
 \end{minipage}
 
 \vspace{5mm}
-{\normalsize\color{muted} Grammar time is the compilation plus all masks of one call, for the GPT-2 vocabulary.
-XGrammar is shown at its best thread setting for every point. It is the fastest engine when the tool set
-never changes.}
+{\normalsize\color{muted} Grammar time is the compilation plus all masks of one call. XGrammar 0.2.8 includes the
+cross-grammar cache of XGrammar-2 and is shown at its best thread setting. It is the fastest engine when the
+tool set never changes.}
 }
 
 %% ============================================================================ three supporting results
@@ -257,7 +257,7 @@ parser state. Our fix, submitted upstream as pull request 1111, wakes each worke
   averages \maxMaskTg\ms{} for us and \maxMaskXgr\ms{} for XGrammar.}
 
 \medskip
-{\small\color{muted} Timings come from one workstation with a Ryzen 7 9800X3D and an RTX 5080 under WSL2. Baselines are
+{\small\color{muted} Timings use the GPT-2 vocabulary on one workstation with a Ryzen 7 9800X3D and an RTX 5080 under WSL2. Baselines are
 XGrammar 0.2.8, llguidance 1.9.1 and Outlines-core 0.2.14. Real tool sets come from BFCL \code{live\_multiple}.}
 }
 \end{document}

@@ -21,23 +21,27 @@ import matplotlib.font_manager  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-# Categorical palette in fixed order (validated: adjacent pairs separate under colour-vision
-# deficiency; three hues are light on white, so every series also has its own marker and label).
-BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED = (
-    "#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948")
+# Categorical palette: the Okabe-Ito colours, which stay apart under colour-vision deficiency, plus a
+# violet for the seventh segment of the stacked bars and a dark gray. For every chart, each pair of series
+# in it (not only neighbours, because lines cross) was checked under simulated protanopia, deuteranopia and
+# tritanopia. Two colours are light on white, so every line also has its own marker and line style.
+BLUE, ORANGE, AQUA, YELLOW, MAGENTA, SKY, VIOLET, DARK = (
+    "#0072B2", "#D55E00", "#009E73", "#E69F00", "#CC79A7", "#56B4E9", "#6250d6", "#52514e")
 INK, MUTED, GRID, NEUTRAL = "#0b0b0b", "#52514e", "#d9d8d2", "#b5b4ae"
 
-# engine spec -> (label, color, marker, line style); identity never depends on the figure
+# engine spec -> (label, color, marker, line style); identity never depends on the figure. A colour names
+# the software: blue is ToolGrammar, and the variants that only drop laziness are a lighter blue with their
+# own line style.
 STYLE = {
     "toolgrammar_cpp": ("ToolGrammar", BLUE, "o", "-"),
-    "toolgrammar_cpp@lazy_tools=false": ("ToolGrammar, eager grammars", MAGENTA, "v", "--"),
-    "toolgrammar_cpp_eager": ("ToolGrammar, no JIT", GREEN, "^", ":"),
+    "toolgrammar_cpp@lazy_tools=false": ("ToolGrammar, eager grammars", SKY, "v", "--"),
+    "toolgrammar_cpp_eager": ("ToolGrammar, no JIT", SKY, "^", ":"),
     "cached_cpp": ("Stage 2 (no sharing)", YELLOW, "s", "-."),
     "xgrammar": ("XGrammar 0.2.8", ORANGE, "D", "-"),
     "llguidance": ("llguidance", AQUA, "P", "-"),
     "llguidance@forcing=false": ("llguidance, full masks", AQUA, "P", "--"),
-    "outlines": ("Outlines", VIOLET, "X", "--"),
-    "lmfe": ("lm-format-enforcer", RED, "*", ":"),
+    "outlines": ("Outlines", DARK, "X", "--"),
+    "lmfe": ("lm-format-enforcer", MAGENTA, "*", ":"),
 }
 XGR_VARIANTS = ("xgrammar", "xgrammar@max_threads=1", "xgrammar@max_threads=2", "xgrammar@max_threads=4")
 
@@ -108,7 +112,7 @@ def fig_stream_scaling(run, out, metric="warm_total_ms", window=50, name="stream
         return
     agg = mean_by(rows, ("mode", "engine", "n_tools"), metric)
     ns = sorted({k[2] for k in agg})
-    series = ["cached_cpp", "xgrammar", "llguidance", "toolgrammar_cpp@lazy_tools=false", "toolgrammar_cpp"]
+    series = ["llguidance", "xgrammar", "cached_cpp", "toolgrammar_cpp@lazy_tools=false", "toolgrammar_cpp"]
     bfcl = [r for r in load(run, "stream_bfcl.jsonl") if r["tokenizer"] == "gpt2" and r["mode"] == "native"]
     fig, axes = plt.subplots(1, 4 if bfcl else 3, figsize=figsize, sharey=True)
     for ax, mode in zip(axes, ("static", "dynamic", "disjoint")):
@@ -211,7 +215,7 @@ def fig_mask_latency_poster(run, out, tools="bfcl:multiple:32", tk="gpt2", name=
 # ------------------------------------------------------------------ where compile time goes, before / after
 PHASES = [("schema_ms", "Schema compiler (Python)", ORANGE), ("follow_ms", "FIRST/FOLLOW (Python)", YELLOW),
           ("sync_ms", "Rule sync", MAGENTA), ("classify_ms", "Classification at compile time (C++)", BLUE),
-          ("jit_classify_ms", "Classification inside masks (C++)", AQUA), ("lazy_ms", "Lazy grammar build", GREEN),
+          ("jit_classify_ms", "Classification inside masks (C++)", AQUA), ("lazy_ms", "Lazy grammar build", SKY),
           ("rest_ms", "Mask lookups", VIOLET)]
 
 
@@ -364,8 +368,8 @@ POSTER_TITLES = {"static": "Same tools in every request", "dynamic": "Tools chan
                  "disjoint": "Every tool is new", "bfcl": "BFCL stream, median of last 50"}
 # a visitor has not read the report, so the variants are named by what they lack
 POSTER_LABELS = {"toolgrammar_cpp@lazy_tools=false": "ToolGrammar, no lazy grammars",
-                 "toolgrammar_cpp_eager": "ToolGrammar, nothing lazy",
-                 "cached_cpp": "ToolGrammar, mask cache only"}
+                 "toolgrammar_cpp_eager": "ToolGrammar, all masks precomputed",
+                 "cached_cpp": "ToolGrammar, no reuse across requests"}
 # the rows of the ablation table that remove exactly one mechanism and change the warm request
 POSTER_ABLATION = [("ToolGrammar", "toolgrammar_cpp"),
                    ("no lazy grammars", "toolgrammar_cpp@lazy_tools=false"),
