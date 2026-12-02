@@ -158,8 +158,8 @@ However, the tool list changes between requests, so \textbf{every request pays a
     {\dgm A tool is cached under the text of its definition. Its arguments are compiled at most
     once. Grammar rules are named by content, so tools share fragments.\par}\end{minipage}};
   \node[box] (gram) at (257.3, 0) {\begin{minipage}[t][75mm][t]{139.3mm}\raggedright\step{2}{Request grammar}\par\vspace{4mm}
-    {\dgm The grammar of a request only chooses a tool by its name. The arguments of a tool
-    get their grammar when a call first enters them.\par}\end{minipage}};
+    {\dgm The grammar of a request only lets the model choose a tool by its name. The arguments
+    of a tool get their grammar after the model has written its name.\par}\end{minipage}};
   \node[box] (mask) at (424.6, 0) {\begin{minipage}[t][75mm][t]{139.3mm}\raggedright\step{3}{Matcher in C++}\par\vspace{4mm}
     {\dgm A pushdown automaton follows the call and caches each mask at first use. Widening FOLLOW
     sets (what may follow a rule) lets grammars share masks.\par}\end{minipage}};
