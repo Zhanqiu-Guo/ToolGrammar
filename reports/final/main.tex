@@ -46,6 +46,8 @@
 \begin{mlsysauthorlist}
 \mlsysauthor{Boyao Wang}{to}
 \mlsysauthor{Zhanqiu Guo}{to}
+\vskip 4pt
+{\small\href{https://github.com/Zhanqiu-Guo/ToolGrammar}{\texttt{github.com/Zhanqiu-Guo/ToolGrammar}}\par}
 \end{mlsysauthorlist}
 
 \mlsysaffiliation{to}{Machine Learning Department, Carnegie Mellon University, Pittsburgh, United States}
@@ -58,20 +60,19 @@
 \vskip 0.3in
 
 \begin{abstract}
-Grammar-constrained decoding makes every tool call of an LLM agent follow the JSON Schema of
-its tool, at the price of a token mask at every decoding step and a grammar compilation for
-every new tool set. In this report, we present \sys{}, a constrained decoding engine for a
-MiniTorch GPT-2 that reimplements the token mask cache of XGrammar and the dispatch and
-just-in-time ideas of XGrammar-2 with bit-identical masks. Our design is based on a key observation: a call names only one tool, so most
-of the grammar of a request is never used. \sys{} therefore compiles the grammar fragments
-that several tools share only once, caches each compiled tool, and builds the grammar for the
-arguments of a tool only when a call selects that tool. With 32 tools per request and tool
-sets that change between requests, the grammar costs \scaleDynamicThirtyTwoTg\ms{} per
-request, compared to \scaleDynamicThirtyTwoXgr\ms{} for XGrammar 0.2.8 at its best thread
-setting and \scaleDynamicThirtyTwoLlg\ms{} for llguidance. On a stream of \bfclRequests{} real
-requests from the BFCL benchmark, the gain over XGrammar is \ratioBfclXgr\x{}. However,
-XGrammar remains faster on a static tool set. Inside the decode loop, the grammar accounts for
-\etoetgcppHfShare\% of a PyTorch GPT-2 step and \etoetgcppMtShare\% of a MiniTorch GPT-2 step.
+Compiling a grammar for every tool offered in a request adds latency even when the model calls
+only one tool. We present \sys{}, a constrained decoding engine for GPT-2 in MiniTorch.
+It shares grammar fragments across tools and compiles a tool's argument grammar only when
+the model selects it. For the supported JSON Schema subset, its token masks matched
+XGrammar 0.2.8 bit for bit on \verifiedMaskSteps{} replayed decoding steps.
+On warm requests with 32 dynamically selected tools, mean grammar time per request was
+\scaleDynamicThirtyTwoTg\ms{} for \sys{}, \scaleDynamicThirtyTwoXgr\ms{} for XGrammar
+at its best thread setting, and \scaleDynamicThirtyTwoLlg\ms{} for llguidance.
+On streams built from \bfclRequests{} BFCL tool lists, mean grammar time after the first
+request of each run was \streamtgBfcl\ms{} for \sys{} and \streamxgroneBfcl\ms{} for single-threaded XGrammar. Deferring compilation shifts work to the
+first use of a tool, and XGrammar remained faster on our ten-request static streams.
+In a PyTorch GPT-2 decode loop, mask computation, mask application, and token acceptance
+together accounted for \etoetgcppHfShare\% of step time.
 \end{abstract}
 ]
 
@@ -330,8 +331,9 @@ stream sends ten requests to a fresh engine. Each request compiles a tool set an
 call, and we report the grammar time of a request, which is the compilation plus all masks of
 the call. The tool set is either the same in every request (static), sampled from a pool of
 twice its size (dynamic), or made of tools that no earlier request contained (disjoint). We
-call the first request cold and the mean over requests 2 to 10 warm. The BFCL stream instead
-sends the \bfclRequests{} BFCL requests, each with its own tool list, to one engine.
+call the first request cold and the mean over requests 2 to 10 warm. For the BFCL stream, we replay the tool lists from \bfclRequests{} examples in the
+\texttt{live\_multiple} split. For each list, we sample one tool uniformly and generate
+schema-valid arguments for it.
 
 Benchmarks on the CPU are repeated five times with different seeds, the BFCL stream runs in
 three shuffled orders, end-to-end runs are repeated three times, and the naive engine runs
@@ -389,11 +391,11 @@ and \ratioDynamicOneTwentyEightXgr\x{} at 128 tools, where the three engines nee
 \scaleDynamicOneTwentyEightLlg\ms{}. When every tool of every request is new, \sys{} still
 needs only \scaleDisjointThirtyTwoTg\ms{} at 32 tools, because it compiles the argument
 grammar of the one tool that is called. Even the first request on a fresh engine costs
-\coldThirtyTwoTg\ms, compared to \coldThirtyTwoXgr\ms{} for XGrammar. However, laziness costs
-one slow step per call. The slowest mask of a request takes \maxMaskTg\ms{} on average,
-compared to \maxMaskXgr\ms{} for XGrammar.
+\coldThirtyTwoTg\ms, compared to \coldThirtyTwoXgr\ms{} for XGrammar. Deferring compilation moves some work to the first use
+of a tool. Averaged across requests, the slowest mask per request took \maxMaskTg\ms{}
+with \sys{} and \maxMaskXgr\ms{} with XGrammar.
 
-On a static tool set, laziness does not pay. In this case, XGrammar and our engines serve a
+Over ten requests with a fixed tool set, laziness did not pay. In this case, XGrammar and our engines serve a
 request from a cache of whole grammars, and XGrammar is the fastest with
 \scaleStaticThirtyTwoXgr\ms{} at 32 tools. \sys{} needs \scaleStaticThirtyTwoTg\ms, because
 within ten requests most calls still go to a tool whose argument grammar has not been built.
@@ -405,11 +407,11 @@ build further.
 
 The BFCL stream is our most realistic workload. Its requests carry \bfclToolsPerRequest{}
 tools on average and their tool sets recur, so the cache of whole grammars is effective in
-every engine. Over the whole stream, \sys{} needs \streamtgBfcl\ms{} per request, XGrammar
+every engine. Over requests 2--\bfclRequests{} in each shuffled run, \sys{} needs \streamtgBfcl\ms{} per request, XGrammar
 \streamxgroneBfcl\ms{} and llguidance \streamllgBfcl\ms, which is a gain of \ratioBfclXgr\x{}
-over XGrammar. As shown in the last panel of Figure~\ref{fig:scaling}, most of this gain is
-made early. Over the first 100 requests, \sys{} needs \bfclEarlyTg\ms{} and XGrammar
-\bfclEarlyXgr\ms. After request 300, the median request costs \bfclLateXgr\ms{} with XGrammar
+over single-threaded XGrammar. Across the three complete runs, the first 300 requests
+of each run accounted for \bfclEarlySavingsShare\% of the cumulative grammar time saved
+relative to single-threaded XGrammar. After request 300, the median request costs \bfclLateXgr\ms{} with XGrammar
 and \bfclLateTg\ms{} with \sys{}, while the mean is \bfclLateMeanXgr{} against
 \bfclLateMeanTg\ms. This indicates that a cached tool set is cheaper in XGrammar, while a new
 one is cheaper in \sys{}. We also note that llguidance rejected \bfclRejectedLlg{} of the
@@ -427,9 +429,10 @@ the median of the last 50 requests, with XGrammar on one thread.}
 
 \begin{table}[t]
 \centering\small
-\caption{Grammar time per request in ms with 32 tools, for the first request on a fresh
-engine (cold), for warm requests of the static, dynamic (dyn.) and disjoint (disj.) streams,
-and for the stream of \bfclRequests{} BFCL requests.}
+\caption{Grammar time per request (ms). For synthetic streams with 32 tools, cold denotes
+the first request after engine initialization. Warm values average requests 2--10 in the
+static, dynamic (dyn.), and disjoint (disj.) streams. The BFCL column averages requests 2--\bfclRequests{}
+in each of three shuffled runs. Table~\ref{tab:memory} reports initialization separately.}
 \label{tab:stream}
 \footnotesize
 \vskip 0.04in
@@ -459,7 +462,7 @@ C++ instead reduces the cost per PyTorch step to \etoetgcppHfMicros\us. Masked a
 overlap with the forward pass change it only slightly, to \etoetgargmaxHfMicros{} and
 \etoetgoverlapHfMicros\us, and the throughput does not change measurably.
 
-We also test validity on 20 BFCL requests, each with its own tools, where \validBfclTgHf{}
+We also test validity on 20 queries from the BFCL \texttt{multiple} split, each with its own tools, where \validBfclTgHf{}
 constrained outputs are valid and no unconstrained one is. Without dispatch, only
 \validBfclUndispatchedHf{} of 20 are valid, because GPT-2 can then name one tool and fill in
 the arguments of another. We further test structural tags, which wrap a call in a tag inside
@@ -650,9 +653,8 @@ for a tiny task costs more than the task. To remove most of this work, we made t
 unit of compilation and deferred the argument grammar of a tool until a call needs it. As a
 result, the grammar time of a request follows the tools that are called. On dynamic sets of 32
 tools, it is \ratioDynamicThirtyTwoXgr\x{} lower than for XGrammar 0.2.8 and
-\ratioDynamicThirtyTwoLlg\x{} lower than for llguidance, and on the BFCL stream it is
-\ratioBfclXgr\x{} lower than for XGrammar. However, XGrammar remains faster on a static tool
-set.
+\ratioDynamicThirtyTwoLlg\x{} lower than for llguidance, and XGrammar takes
+\ratioBfclXgr\x{} as long per BFCL request after the first request of each run. However, XGrammar remained faster over our ten-request static streams.
 
 Our work has limitations. First, the schema subset excludes value constraints such as
 patterns and bounds. Second, GPT-2 is not trained for tool calling, so the valid rates test

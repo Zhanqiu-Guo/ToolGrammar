@@ -176,6 +176,16 @@ def table_stream(run, num, n=32):
             num.add(f"bfclEarly{ename}", float(np.mean([x[:100].mean() for x in series])))
             num.add(f"bfclLate{ename}", float(np.mean([np.median(x[300:]) for x in series])))
             num.add(f"bfclLateMean{ename}", float(np.mean([x[300:].mean() for x in series])))
+    # Share of cumulative savings in the first 300 requests, including the cold start.
+    times = {}
+    for eng in ("toolgrammar_cpp", XG1):
+        traces = [r["req_total_ms"] for r in sel(bfcl, engine=eng) if r.get("req_total_ms")]
+        if traces and all(len(trace) > 300 for trace in traces):
+            times[eng] = np.mean([(sum(t[:300]), sum(t)) for t in traces], axis=0)
+    if len(times) == 2:
+        early, total = times[XG1] - times["toolgrammar_cpp"]
+        if total:
+            num.add("bfclEarlySavingsShare", 100 * early / total, 0)
     if bfcl:
         tg = stats(sel(bfcl, engine="toolgrammar_cpp"), "warm_total_ms")[0]
         xg = min(stats(sel(bfcl, engine=v), "warm_total_ms")[0] for v in (XG1, "xgrammar@max_threads=2"))
